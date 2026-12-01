@@ -1,0 +1,49 @@
+name: SEO + GEO (páginas estáticas, sitemap, feeds)
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "37 10 * * *"   # todos los días 05:37 Lima (después de copiar fotos)
+  push:
+    paths: [".github/workflows/seo.yml", "scripts/seo_build.py"]
+
+concurrency:
+  group: seo
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  seo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - run: python scripts/seo_build.py
+      - name: Guardar
+        id: guardar
+        run: |
+          git config user.name "catalogo-bot"
+          git config user.email "catalogo-bot@users.noreply.github.com"
+          git add p s feeds sitemap.xml llms.txt
+          if git diff --cached --quiet; then echo "cambios=0" >> $GITHUB_OUTPUT; exit 0; fi
+          git diff --cached --name-only | grep -E '^(p|s)/.*index\.html$' | sed 's#index\.html$##' > /tmp/cambiadas.txt || true
+          git commit -q -m "SEO: páginas, sitemap y feeds $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          echo "cambios=1" >> $GITHUB_OUTPUT
+      - name: Avisar a Bing/Copilot (IndexNow) las páginas que cambiaron
+        if: steps.guardar.outputs.cambios == '1'
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          base = 'https://daviddiazosorio73-debug.github.io/catalogo/'
+          urls = [base + l.strip() for l in open('/tmp/cambiadas.txt') if l.strip()][:10000]
+          if urls:
+              body = json.dumps({'host': 'daviddiazosorio73-debug.github.io', 'key': '7536ed741534478f1571bb89abe475d2',
+                                 'keyLocation': base + '7536ed741534478f1571bb89abe475d2.txt', 'urlList': urls}).encode()
+              req = urllib.request.Request('https://api.indexnow.org/indexnow', body, {'Content-Type': 'application/json; charset=utf-8'})
+              try: print('IndexNow', urllib.request.urlopen(req, timeout=60).status, len(urls))
+              except Exception as ex: print('IndexNow no respondió:', ex)
+          PY
