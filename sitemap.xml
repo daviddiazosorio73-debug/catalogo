@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/</loc><lastmod>2026-12-01</lastmod></url>
-<url><loc>https://daviddiazosorio73-debug.github.io/catalogo/s/</loc><lastmod>2026-12-01</lastmod></url>
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/p/dk-230m/</loc><lastmod>2026-12-01</lastmod></url>
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/p/dk-235m/</loc><lastmod>2026-12-01</lastmod></url>
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/p/dk-310/</loc><lastmod>2026-12-01</lastmod></url>
@@ -1095,4 +1094,5 @@
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/s/emprendedores/selladoras-y-deshidratadores/</loc><lastmod>2026-12-01</lastmod></url>
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/s/emprendedores/maquinas-de-cafe/</loc><lastmod>2026-12-01</lastmod></url>
 <url><loc>https://daviddiazosorio73-debug.github.io/catalogo/s/emprendedores/balanzas-y-exprimidores/</loc><lastmod>2026-12-01</lastmod></url>
+<url><loc>https://daviddiazosorio73-debug.github.io/catalogo/s/</loc><lastmod>2026-12-01</lastmod></url>
 </urlset>
