@@ -77,8 +77,11 @@ function config_() {
 // ---------- Catálogo ----------
 function productos_() {
   const sh = SpreadsheetApp.openById(BASE_MAESTRA).getSheetByName('Productos');
-  const v = sh.getRange(2, 1, sh.getLastRow() - 1, 22).getValues();
+  // A:V datos públicos · W precio distribuidor (NO sale: solo se informa si existe) · X Sección (vacío = automática)
+  const nc = Math.min(Math.max(sh.getLastColumn(), 22), 24);
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, nc).getValues();
   return v.filter(r => r[0] && r[9] !== 'Oculto').map(r => ({
+    dist: Number(r[22]) > 0, seccion: String(r[23] || ''),
     id: String(r[0]), codigo: String(r[1]), marca: String(r[2] || ''), lista: String(r[3] || ''),
     familia: String(r[4] || ''), categoria: String(r[5] || ''), nombre: String(r[6] || ''),
     pvp: Number(r[7]) || 0, nuevo: r[8] === 'Sí', estado: String(r[9] || 'Activo'),

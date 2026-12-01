@@ -20,7 +20,9 @@
     config: {}, productos: [], porId: {}, marcas: [], categorias: [],
     cart: store.get('tli_cart', {}),   // {id: cantidad}
     lista: [],                         // lista actual (para siguiente/anterior y presentación)
-    filtro: { q: '', marca: '', cat: '' },
+    filtro: { q: '', marca: '', cat: '', sec: '' },
+    canal: store.get('tli_canal', 'final'),   // 'final' (consumidor final, PVP) | 'dist' (distribuidores)
+    vis: [],                           // productos del canal actual
     oferta: '',
   };
   const params = new URLSearchParams(location.search);
@@ -66,6 +68,44 @@
     if (ya) enviar(); else syncT = setTimeout(enviar, 4000);
   }
 
+  // ---------- Secciones y canal ----------
+  // Organización principal. La columna «Sección» de la hoja manda; si está vacía se asigna por reglas.
+  const SECCIONES = [
+    { id: 'Hogar', ico: '🏠', txt: 'Cocina, menaje y electrodomésticos para casa' },
+    { id: 'Tecnología', ico: '💻', txt: 'Equipos y accesorios tecnológicos' },
+    { id: 'Industria', ico: '🏭', txt: 'Frío, calor, panadería y maquinaria comercial' },
+    { id: 'Emprendedores', ico: '🚀', txt: 'Máquinas para iniciar tu negocio' },
+  ];
+  const R_HOGAR = /^(oster|gibson|mr\.? ?coffee)$/i;
+  const R_TEC = /tecnolog|celular|laptop|computad|tablet|televis|smart ?tv|audio|parlante|aud[ií]fono/i;
+  const R_EMP = /helado|cono|paleter|bingsu|raspadill|cremol|refresquer|pop ?corn|algod|crep|waffl|wafle|panini|donut|hot dog|chocolate|barquill|sellador de vasos|deshidrat|caf[eé]|combo|hielo gourmet|exprimidor|extractor|ca[ñn]a/i;
+  function seccionDe(p) {
+    const fija = SECCIONES.find(x => norm(x.id) === norm(p.seccion));
+    if (fija) return fija.id;
+    if (p.familia === 'MENAJE' || R_HOGAR.test(p.marca || '')) return 'Hogar';
+    if (R_TEC.test(p.categoria + ' ' + p.familia)) return 'Tecnología';
+    if (R_EMP.test(p.categoria || '')) return 'Emprendedores';
+    return 'Industria';
+  }
+  // Canal distribuidores: solo marcas con precio distribuidor autorizado (hoy, Oster).
+  const esDist = p => p.dist === true || (p.dist === undefined && /^oster$/i.test(p.marca || ''));
+  function filtrarCanal() {
+    S.vis = S.canal === 'dist' ? S.productos.filter(esDist) : S.productos;
+    const cuenta = (key) => {
+      const m = {};
+      S.vis.forEach(p => { const k = p[key] || 'Otras'; m[k] = (m[k] || 0) + 1; });
+      return Object.entries(m).sort((a, b) => b[1] - a[1]);
+    };
+    S.marcas = cuenta('marca');
+    S.categorias = cuenta('categoria');
+    const dist = S.canal === 'dist';
+    $('#ribbon-t').textContent = dist ? 'DISTRIBUIDORES Y MAYORISTAS' : 'CONSUMIDOR FINAL';
+  }
+  const canalHTML = () => `<div class="canal" role="tablist">
+      <button class="${S.canal === 'final' ? 'on' : ''}" data-canal="final">🛒 Consumidor final</button>
+      <button class="${S.canal === 'dist' ? 'on' : ''}" data-canal="dist">🤝 Distribuidores</button></div>
+    ${S.canal === 'dist' ? '<p class="nota">Por ahora solo <b>Oster</b> tiene precio distribuidor autorizado. Se muestra el PVP; tu precio por nivel se aplica en tu cotización.</p>' : ''}`;
+
   // ---------- Carga ----------
   // Muestra al instante lo guardado en el equipo y actualiza en segundo plano desde la hoja.
   async function cargar() {
@@ -97,17 +137,12 @@
     S.productos = (data.productos || []).filter(p => p.estado !== 'Oculto');
     S.porId = {};
     S.productos.forEach(p => {
-      p._t = norm([p.codigo, p.nombre, p.marca, p.categoria, p.familia, p.lista].join(' '));
+      p._t = norm([p.codigo, p.nombre, p.marca, p.categoria, p.familia, p.lista, p.seccion].join(' '));
       p._c = normCod(p.codigo);
       S.porId[p.id] = p;
     });
-    const cuenta = (key) => {
-      const m = {};
-      S.productos.forEach(p => { const k = p[key] || 'Otras'; m[k] = (m[k] || 0) + 1; });
-      return Object.entries(m).sort((a, b) => b[1] - a[1]);
-    };
-    S.marcas = cuenta('marca');
-    S.categorias = cuenta('categoria');
+    S.productos.forEach(p => { p._s = seccionDe(p); });
+    filtrarCanal();
     if (S.config.vigencia) $('#vig').textContent = '· PVP con IGV · ' + S.config.vigencia;
     $('#wa').href = 'https://wa.me/' + (S.config.whatsapp || '51928146619') + '?text=' + encodeURIComponent('Hola Tecno Log IA, tengo una consulta del catálogo digital.');
     mostrarAsesor();
@@ -175,10 +210,11 @@
 
   // ---------- Búsqueda ----------
   function buscar() {
-    const { q, marca, cat } = S.filtro;
+    const { q, marca, cat, sec } = S.filtro;
     const nq = norm(q).trim(), cq = normCod(q);
     const palabras = nq.split(/\s+/).filter(Boolean);
-    let r = S.productos.filter(p =>
+    let r = S.vis.filter(p =>
+      (!sec || p._s === sec) &&
       (!marca || (p.marca || 'Otras') === marca) &&
       (!cat || (p.categoria || 'Otras') === cat) &&
       (!palabras.length || palabras.every(w => p._t.includes(w)) || (cq.length >= 3 && p._c.includes(cq))));
@@ -194,15 +230,17 @@
     const id = new URLSearchParams(location.search).get('p');
     const h = location.hash.slice(1);
     const hp = new URLSearchParams(h);
-    S.filtro = { q: hp.get('q') || '', marca: hp.get('m') || '', cat: hp.get('c') || '' };
+    S.filtro = { q: hp.get('q') || '', marca: hp.get('m') || '', cat: hp.get('c') || '', sec: hp.get('s') || '' };
+    const v = hp.get('v');
+    if ((v === 'dist' || v === 'final') && v !== S.canal) { S.canal = v; store.set('tli_canal', v); filtrarCanal(); }
     $('#q').value = S.filtro.q;
-    if (S.filtro.q || S.filtro.marca || S.filtro.cat) vistaResultados(); else vistaInicio();
+    if (S.filtro.q || S.filtro.marca || S.filtro.cat || S.filtro.sec) vistaResultados(); else vistaInicio();
     if (id && S.porId[id]) abrirProducto(id);
   }
 
   function irA(f) {
     const p = new URLSearchParams();
-    if (f.q) p.set('q', f.q); if (f.m) p.set('m', f.m); if (f.c) p.set('c', f.c);
+    if (f.s) p.set('s', f.s); if (f.q) p.set('q', f.q); if (f.m) p.set('m', f.m); if (f.c) p.set('c', f.c);
     location.hash = p.toString();
   }
 
@@ -211,15 +249,20 @@
     const zona = cliente().zona || '';
     // Ofertas de toda la red + las de la zona del cliente (si ya se identificó con su RUC)
     const paraMi = p => !(p.zonas || []).length || (zona && p.zonas.indexOf(zona) >= 0);
-    S.productos.forEach(p => { if (ofertas[p.oferta] && paraMi(p)) ofertas[p.oferta].push(p); });
+    S.vis.forEach(p => { if (ofertas[p.oferta] && paraMi(p)) ofertas[p.oferta].push(p); });
     const ult = store.get('tli_ultimo', null);
     const ultDisp = ult ? ult.items.filter(x => S.porId[x.id] && S.porId[x.id].estado !== 'Agotado') : [];
     Object.values(ofertas).forEach(l => l.sort((a, b) => (a.orden || 999) - (b.orden || 999)));
     const tabs = Object.keys(ofertas).filter(k => ofertas[k].length);
     if (!S.oferta || !ofertas[S.oferta] || !ofertas[S.oferta].length) S.oferta = tabs[0] || '';
     const lista = S.oferta ? ofertas[S.oferta] : [];
-    const nuevos = S.productos.filter(p => p.nuevo).slice(0, 24);
+    const nuevos = S.vis.filter(p => p.nuevo).slice(0, 24);
+    const nSec = {}; S.vis.forEach(p => { nSec[p._s] = (nSec[p._s] || 0) + 1; });
     $('#main').innerHTML = `
+      ${canalHTML()}
+      <h2>Secciones</h2>
+      <div class="secciones">${SECCIONES.map(x => `<button class="sec" data-s="${esc(x.id)}" ${nSec[x.id] ? '' : 'disabled'}>
+        <span class="ico">${x.ico}</span><b>${esc(x.id)}</b><small>${nSec[x.id] ? nSec[x.id] + ' productos' : 'Próximamente'}</small><i>${esc(x.txt)}</i></button>`).join('')}</div>
       ${ultDisp.length ? `<section class="repetir"><div><b>Tu último pedido</b> · N° ${esc(ult.numero)} · ${esc(ult.fecha)}<br>
         <span class="meta">${ultDisp.length} producto${ultDisp.length === 1 ? '' : 's'} · ${money(ultDisp.reduce((t, x) => t + S.porId[x.id].pvp * x.cantidad, 0))} a precio de hoy</span></div>
         <button class="btn red" data-repetir>↻ Volver a pedir</button></section>` : ''}
@@ -230,11 +273,9 @@
         <div class="carrusel">${lista.map(tarjeta).join('')}</div></section>` : ''}
       <h2>Marcas</h2>
       <div class="row">${S.marcas.map(([m, n]) => `<button class="pill" data-m="${esc(m)}">${esc(m)} <b>${n}</b></button>`).join('')}</div>
-      <h2>Categorías <small>${S.categorias.length}</small></h2>
-      <div class="row" style="flex-wrap:wrap">${S.categorias.map(([c, n]) => `<button class="pill" data-c="${esc(c)}">${esc(c)} <b>${n}</b></button>`).join('')}</div>
       ${nuevos.length ? `<h2>Novedades</h2><div class="grid">${nuevos.map(tarjeta).join('')}</div>` : ''}
-      <footer class="pie">${esc(S.config.nombre || 'Tecno Log IA')} · ${S.productos.length} productos · Solo distribuidores y mayoristas · PVP con IGV</footer>`;
-    S.lista = lista.length ? lista : S.productos;
+      <footer class="pie">${esc(S.config.nombre || 'Tecno Log IA')} · ${S.vis.length} productos · ${S.canal === 'dist' ? 'Distribuidores y mayoristas' : 'Consumidor final'} · PVP con IGV</footer>`;
+    S.lista = lista.length ? lista : S.vis;
   }
 
   let paginaActual = 1;
@@ -245,12 +286,23 @@
     const qq = norm(S.filtro.q).trim();
     if (qq.length >= 2 && qq !== ultimaBusq) { ultimaBusq = qq; track(r.length ? 'busqueda' : 'sin_resultado', qq, r.length); }
     paginaActual = 1;
-    const { q, marca, cat } = S.filtro;
+    const { q, marca, cat, sec } = S.filtro;
     const chips = [];
+    if (sec) chips.push(`<button class="pill on" data-quitar="s">${esc(sec)} ✕</button>`);
     if (marca) chips.push(`<button class="pill on" data-quitar="m">${esc(marca)} ✕</button>`);
     if (cat) chips.push(`<button class="pill on" data-quitar="c">${esc(cat)} ✕</button>`);
     if (q) chips.push(`<button class="pill on" data-quitar="q">“${esc(q)}” ✕</button>`);
+    // Sub-órdenes de la sección: sus subcategorías (respetando marca y búsqueda, no la subcategoría elegida)
+    let subs = '';
+    if (sec) {
+      const m = {};
+      S.vis.forEach(p => { if (p._s === sec && (!marca || (p.marca || 'Otras') === marca)) { const k = p.categoria || 'Otras'; m[k] = (m[k] || 0) + 1; } });
+      const l = Object.entries(m).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+      subs = `<h2>${esc(sec)} <small>${l.length} subcategorías</small></h2>
+        <div class="row" style="flex-wrap:wrap">${l.map(([c, n]) => `<button class="pill ${c === cat ? 'on' : ''}" data-sc="${esc(c)}">${esc(c)} <b>${n}</b></button>`).join('')}</div>`;
+    }
     $('#main').innerHTML = `
+      ${canalHTML()}${subs}
       <div class="row">${chips.join('')}<button class="pill" data-inicio>← Inicio</button>
         ${r.length ? '<button class="pill" data-play="lista">▶ Presentación</button>' : ''}</div>
       <h2>${r.length} producto${r.length === 1 ? '' : 's'}</h2>
@@ -645,8 +697,14 @@
     if (ds.of) { S.oferta = ds.of; vistaInicio(); return; }
     if (ds.m && !t.closest('#pv')) { irA({ m: ds.m }); return; }
     if (ds.c) { cerrarProducto(); cerrarCart(); irA({ c: ds.c }); return; }
+    if (ds.s) { irA({ s: ds.s }); return; }
+    if (ds.sc) { irA({ s: S.filtro.sec, m: S.filtro.marca, c: ds.sc === S.filtro.cat ? '' : ds.sc }); return; }
+    if (ds.canal) {
+      if (ds.canal !== S.canal) { S.canal = ds.canal; store.set('tli_canal', S.canal); filtrarCanal(); track('canal', S.canal); }
+      const f = { s: S.filtro.sec, q: S.filtro.q }; irA(f); router(); return;
+    }
     if ('inicio' in ds) { irA({}); return; }
-    if (ds.quitar) { const f = { q: S.filtro.q, m: S.filtro.marca, c: S.filtro.cat }; f[ds.quitar] = ''; irA(f); return; }
+    if (ds.quitar) { const f = { s: S.filtro.sec, q: S.filtro.q, m: S.filtro.marca, c: S.filtro.cat }; f[ds.quitar] = ''; if (ds.quitar === 's') f.c = ''; irA(f); return; }
     if (ds.play) { abrirPlay(ds.play === 'lista' ? S.lista : S.lista); return; }
     if (t.id === 'mas') { paginaActual++; pintarPagina(); return; }
     // producto

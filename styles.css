@@ -200,3 +200,13 @@ footer.pie{text-align:center;color:var(--mute);font-size:13px;padding:30px 10px}
   body.pcot .cotdoc{border-radius:0;padding:0}
   body.pcot .cotdoc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Canal y secciones */
+.canal{display:flex;gap:6px;background:#fff;border-radius:999px;padding:4px;margin:12px 0 4px;box-shadow:0 1px 0 var(--line)}
+.canal button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 8px;font-weight:700;color:var(--ink)}
+.canal button.on{background:var(--g1);color:#fff}
+.nota{font-size:.85rem;color:var(--mute);margin:6px 4px}
+.secciones{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.sec{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:#fff;border-radius:14px;padding:14px;text-align:left;box-shadow:0 1px 0 var(--line);color:var(--ink)}
+.sec .ico{font-size:1.6rem}.sec b{font-size:1.05rem}.sec small{color:var(--mute)}.sec i{font-style:normal;font-size:.8rem;color:var(--mute)}
+.sec[disabled]{opacity:.55}
