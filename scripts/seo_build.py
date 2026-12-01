@@ -7,7 +7,7 @@ pueden leer y citar:
   s/<seccion>/       sección (Hogar, Tecnología, Industria, Emprendedores)
   s/<seccion>/<cat>/ subcategoría con tabla comparativa (ItemList)
   sitemap.xml        todas las URLs con fecha (lastmod)
-  feeds/google.tsv   feed para Google Merchant Center (fichas gratuitas, AI Mode) y Meta (Facebook/Instagram)
+  feeds/google.tsv   feed Google Merchant Center · feeds/meta.tsv feed Meta (Facebook/Instagram/WhatsApp)
   feeds/productos.json  feed JSON abierto (agentes / ChatGPT cuando aprueben el feed ACP)
   llms.txt           índice en Markdown para modelos de lenguaje
 Solo canal consumidor final (PVP con IGV). Los precios de distribuidor nunca se publican.
@@ -297,7 +297,13 @@ def main():
                          'categoria': p['_cat'], 'precio_pen_con_igv': round(float(p['pvp']), 2),
                          'disponibilidad': disp[1], 'ideal_para': p.get('ideal') or '', 'url': BASE + p['_url'],
                          'imagen': p['_img']})
-    escribir('feeds/google.tsv', '\n'.join(filas) + '\n')
+    # Google y Meta exigen foto: sin foto no se envía
+    con_foto = [filas[0]] + [r for r in filas[1:] if r.split('\t')[4]]
+    escribir('feeds/google.tsv', '\n'.join(con_foto) + '\n')
+    meta_disp = {'in_stock': 'in stock', 'out_of_stock': 'out of stock', 'backorder': 'available for order'}
+    meta = [filas[0]] + ['\t'.join(c if i != 5 else meta_disp.get(c, c) for i, c in enumerate(r.split('\t')))
+                         for r in con_foto[1:]]
+    escribir('feeds/meta.tsv', '\n'.join(meta) + '\n')
     escribir('feeds/productos.json', json.dumps({'vendedor': MARCA_SITIO, 'pais': 'PE', 'moneda': 'PEN',
                                                  'actualizado': hoy.isoformat(), 'productos': abiertos},
                                                 ensure_ascii=False, separators=(',', ':')))
