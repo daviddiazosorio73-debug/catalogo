@@ -109,7 +109,7 @@ def pagina(titulo, desc, ruta, cuerpo, jsonld, img='', nivel=1):
 </head><body>
 <header><a class="logo" href="{rel}">{MARCA_SITIO}</a> <nav><a href="{rel}s/">Secciones</a> · <a href="{rel}">Catálogo interactivo</a></nav></header>
 <main>{cuerpo}</main>
-<footer>{MARCA_SITIO} · Perú · Precios en soles con IGV · Actualizado {HOY_TXT}</footer>
+<footer>{MARCA_SITIO} · Perú · Precios en soles con IGV · {HOY_TXT}</footer>
 </body></html>'''
 
 
@@ -125,8 +125,18 @@ def migas(items, nivel):
 def escribir(ruta, contenido):
     f = os.path.join(RAIZ, ruta)
     os.makedirs(os.path.dirname(f), exist_ok=True)
+    try:
+        if open(f, encoding='utf-8').read() == contenido:
+            return False
+    except FileNotFoundError:
+        pass
     with open(f, 'w', encoding='utf-8') as fh:
         fh.write(contenido)
+    return True
+
+
+def fecha(ruta, cambio, hoy):
+    return hoy if cambio or ruta not in PREV else dt.date.fromisoformat(PREV[ruta])
 
 
 def main():
@@ -135,7 +145,15 @@ def main():
     cfg = d.get('config') or {}
     wa = cfg.get('whatsapp') or '51928146619'
     hoy = dt.date.today()
-    HOY_TXT = hoy.strftime('%d/%m/%Y')
+    MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']
+    HOY_TXT = f"{MESES[hoy.month - 1]} de {hoy.year}"
+    # lastmod previo: una URL solo cambia de fecha si su contenido cambió
+    global PREV
+    try:
+        PREV = dict(re.findall(r'<loc>' + re.escape(BASE) + r'([^<]*)</loc><lastmod>([^<]+)</lastmod>',
+                               open(os.path.join(RAIZ, 'sitemap.xml'), encoding='utf-8').read()))
+    except Exception:
+        PREV = {}
     try:
         espejo = set(json.load(open(os.path.join(RAIZ, 'assets/d/index.json'))))
     except Exception:
@@ -149,7 +167,7 @@ def main():
     org = {'@type': 'Organization', 'name': MARCA_SITIO, 'url': BASE, 'logo': BASE + 'assets/icon-192.png',
            'areaServed': 'PE', 'contactPoint': {'@type': 'ContactPoint', 'contactType': 'sales',
                                                'telephone': '+' + wa, 'availableLanguage': 'es'}}
-    urls = [('', hoy), ('s/', hoy)]
+    urls = [('', hoy)]
 
     # ---------- Fichas de producto ----------
     for p in ps:
@@ -165,7 +183,7 @@ def main():
         txt_wa = f"Hola {MARCA_SITIO}, quiero cotizar: {nombre} (código {p.get('codigo') or p['id']})."
         filas = [('Código', p.get('codigo') or p['id']), ('Marca', marca), ('Sección', s), ('Categoría', cat),
                  ('Precio (PVP con IGV)', money(p['pvp'])), ('Disponibilidad', disp[1]),
-                 ('Ideal para', p.get('ideal') or ''), ('Actualizado', HOY_TXT)]
+                 ('Ideal para', p.get('ideal') or ''), ('Precios de', HOY_TXT)]
         comp = [c for c in (p.get('complementos') or []) if c]
         cuerpo = f'''{m_html}
 <article itemscope>
@@ -189,9 +207,9 @@ def main():
             prod['brand'] = {'@type': 'Brand', 'name': marca}
         if p['_img']:
             prod['image'] = [p['_img']]
-        escribir(p['_url'] + 'index.html', pagina(f"{nombre} | {money(p['pvp'])} | {MARCA_SITIO} Perú", desc,
+        c_ = escribir(p['_url'] + 'index.html', pagina(f"{nombre} | {money(p['pvp'])} | {MARCA_SITIO} Perú", desc,
                                                    p['_url'], cuerpo, [prod, m_ld], p['_img'], 2))
-        urls.append((p['_url'], hoy))
+        urls.append((p['_url'], fecha(p['_url'], c_, hoy)))
 
     # ---------- Secciones y subcategorías ----------
     def tabla(lista, nivel):
@@ -207,7 +225,7 @@ def main():
         disp = sum(1 for x in lista if x.get('estado') == 'Activo')
         return (f"{len(lista)} modelo{'s' if len(lista) != 1 else ''}"
                 f"{' de ' + ', '.join(marcas[:6]) if marcas else ''}, desde {money(precios[0])} hasta {money(precios[-1])} "
-                f"(PVP con IGV); {disp} disponible{'s' if disp != 1 else ''} hoy. Actualizado el {HOY_TXT}.")
+                f"(PVP con IGV); {disp} disponible{'s' if disp != 1 else ''}. Precios de {HOY_TXT}.")
 
     hub = []
     for s, txt in SECCIONES:
@@ -226,9 +244,9 @@ def main():
                   '</ul>')
         il = {'@context': 'https://schema.org', '@type': 'CollectionPage', 'name': s, 'url': BASE + sr,
               'about': txt, 'isPartOf': {'@type': 'WebSite', 'name': MARCA_SITIO, 'url': BASE}}
-        escribir(sr + 'index.html', pagina(f'{s}: {len(ls)} productos con precio en soles | {MARCA_SITIO}',
+        c_ = escribir(sr + 'index.html', pagina(f'{s}: {len(ls)} productos con precio en soles | {MARCA_SITIO}',
                                            f'{txt}. {hechos(ls)}'[:300], sr, cuerpo, [il, m_ld], '', 2))
-        urls.append((sr, hoy))
+        urls.append((sr, fecha(sr, c_, hoy)))
         for c, v in cats.items():
             v.sort(key=lambda x: (x.get('estado') != 'Activo', float(x['pvp'])))
             cr = sr + slug(c) + '/'
@@ -238,25 +256,27 @@ def main():
             il = {'@context': 'https://schema.org', '@type': 'ItemList', 'name': c, 'numberOfItems': len(v),
                   'itemListElement': [{'@type': 'ListItem', 'position': i + 1, 'url': BASE + x['_url'], 'name': x.get('nombre')}
                                       for i, x in enumerate(v)]}
-            escribir(cr + 'index.html', pagina(f'{c} – precios {hoy.strftime("%m/%Y")} | {MARCA_SITIO} Perú',
+            c_ = escribir(cr + 'index.html', pagina(f'{c} – precios {hoy.strftime("%m/%Y")} | {MARCA_SITIO} Perú',
                                                f'{c} en Perú: {hechos(v)}'[:300], cr, cuerpo, [il, m_ld],
                                                v[0]['_img'], 3))
-            urls.append((cr, hoy))
+            urls.append((cr, fecha(cr, c_, hoy)))
 
     m_html, m_ld = migas([('Inicio', ''), ('Secciones', None)], 1)
     cuerpo = (f'{m_html}<h1>Secciones del catálogo {MARCA_SITIO}</h1><p class="resumen">{len(ps)} productos con precio al '
-              f'público en soles (IGV incluido), organizados en 4 secciones. Actualizado el {HOY_TXT}.</p>' +
+              f'público en soles (IGV incluido), organizados en 4 secciones. Precios de {HOY_TXT}.</p>' +
               ''.join(f'<h2>{"<a href=" + chr(34) + slug(s) + "/" + chr(34) + ">" + e(s) + "</a>" if n else e(s) + " (próximamente)"}</h2>'
                       f'<p>{e(t)}</p>' + ('<ul class="cats">' + ''.join(
                           f'<li><a href="{slug(s)}/{slug(c)}/">{e(c)}</a> <small>{len(v)}</small></li>' for c, v in sorted(cs.items())) + '</ul>' if n else '')
                       for s, t, _, n, cs in hub))
     web = {'@context': 'https://schema.org', '@type': 'WebSite', 'name': MARCA_SITIO, 'url': BASE, 'inLanguage': 'es-PE',
            'publisher': org}
-    escribir('s/index.html', pagina(f'Secciones: Hogar, Tecnología, Industria y Emprendedores | {MARCA_SITIO}',
+    c_ = escribir('s/index.html', pagina(f'Secciones: Hogar, Tecnología, Industria y Emprendedores | {MARCA_SITIO}',
                                     f'Catálogo {MARCA_SITIO}: {len(ps)} productos con precio en soles. Hogar, Industria, Emprendedores y Tecnología.',
                                     's/', cuerpo, [web, {'@context': 'https://schema.org', **org}, m_ld], '', 1))
+    urls.append(('s/', fecha('s/', c_, hoy)))
 
     # ---------- Sitemap ----------
+    urls[0] = ('', max(f for _, f in urls[1:]))   # portada: fecha del último cambio real
     escribir('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
              ''.join(f'<url><loc>{BASE}{u}</loc><lastmod>{f.isoformat()}</lastmod></url>\n' for u, f in urls) + '</urlset>\n')
 
@@ -297,5 +317,6 @@ def main():
 
 
 HOY_TXT = ''
+PREV = {}
 if __name__ == '__main__':
     main()
