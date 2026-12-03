@@ -109,7 +109,7 @@ def pagina(titulo, desc, ruta, cuerpo, jsonld, img='', nivel=1):
 </head><body>
 <header><a class="logo" href="{rel}">{MARCA_SITIO}</a> <nav><a href="{rel}s/">Secciones</a> · <a href="{rel}">Catálogo interactivo</a></nav></header>
 <main>{cuerpo}</main>
-<footer>{MARCA_SITIO} · Perú · Precios en soles con IGV · {HOY_TXT}</footer>
+<footer>{MARCA_SITIO} · Perú · Precios en soles con IGV · {HOY_TXT}<br><a href="{rel}proveedores/">¿Eres fabricante o importador? Vende con nosotros</a></footer>
 </body></html>'''
 
 
