@@ -8,12 +8,12 @@
  * Luego: Implementar → Gestionar implementaciones → editar → Nueva versión (la URL /exec no cambia).
  *
  * Flujo:
- *  1. Invitar: en la hoja «Proveedores» escribe Proveedor + Correo ventas y pon Estado = «Invitar».
+ *  1. Invitar: en la hoja «Vendemos por ti» escribe Proveedor + Correo ventas y pon Estado = «Invitar».
  *     Cada hora (o al ejecutar `procesarProveedores`) se crea su ID, su clave, su carpeta y se le envía la invitación.
  *     Las solicitudes que llegan desde el portal entran con Estado «Solicitud»: cámbialo a «Invitar» para aprobarlas.
  *  2. El proveedor sube: catálogo con precios, imágenes, stock (archivo o Google Sheets automático) y sus datos.
  *  3. Todo queda en la base maestra:
- *       «Proveedores»          ficha (privada: teléfonos y correos nunca salen al comprador)
+ *       «Vendemos por ti»     ficha (privada: teléfonos y correos nunca salen al comprador)
  *       «Catálogo proveedores» productos y precios para Tecno Log IA → Estado «Por revisar» / «En catálogo» / «Aprobado»
  *       «Stock»                mismo formato que importarStock (Motor) → reporte diario de faltantes y Supabase
  *       «Cargas proveedores»   historial de cada envío
@@ -62,7 +62,7 @@ function pvLog_(p, tipo, archivo, filas, detalle) {
 function pvAuth_(k) {
   k = String(k || '').trim();
   if (!/^[a-f0-9]{32}$/.test(k)) throw new Error('Enlace no válido');
-  const sh = pvHoja_('Proveedores', PV_COLS), t = pvLeer_(sh);
+  const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
   const p = t.filas.find(r => String(r.Clave) === k);
   if (!p || !/^(invitado|activo)$/i.test(String(p.Estado))) throw new Error('Acceso no habilitado. Escríbenos a ' + pvCorreoAdmin_());
   return { sh: sh, h: t.h, p: p };
@@ -100,7 +100,7 @@ function pvSolicitud_(d) {
   const emp = pvTxt_(d.empresa, 120), correo = pvTxt_(d.correo, 120);
   if (!emp || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) return { ok: false, error: 'Falta la empresa o un correo válido' };
   if (String(d.web || '')) return { ok: true }; // trampa anti-bots
-  const sh = pvHoja_('Proveedores', PV_COLS), t = pvLeer_(sh);
+  const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
   if (t.filas.some(r => String(r['Correo ventas']).toLowerCase() === correo.toLowerCase())) return { ok: true, msg: 'Ya tenemos tu solicitud; te escribiremos pronto.' };
   const fila = PV_COLS.map(() => '');
   const v = { 'Proveedor': emp, 'Estado': 'Solicitud', 'RUC': "'" + pvTxt_(d.ruc, 11).replace(/\D/g, ''), 'Contacto': pvTxt_(d.contacto, 80),
@@ -111,7 +111,7 @@ function pvSolicitud_(d) {
   try {
     MailApp.sendEmail({ to: pvCorreoAdmin_(), subject: 'Nueva solicitud de proveedor: ' + emp,
       htmlBody: '<p><b>' + emp + '</b> (RUC ' + (v.RUC.slice(1) || '—') + ') pidió acceso al portal de proveedores.</p><p>Rubro / marcas: ' + v['Rubro / marcas'] +
-        '</p><p>Para aprobar: hoja «Proveedores» → Estado = <b>Invitar</b>.</p>' });
+        '</p><p>Para aprobar: hoja «Vendemos por ti» → Estado = <b>Invitar</b>.</p>' });
   } catch (e) { /* */ }
   return { ok: true, msg: 'Solicitud recibida. Te enviaremos tu enlace de acceso por correo.' };
 }
@@ -222,7 +222,7 @@ function pvEnlace_(x, d) {
 // ---------- administración (las ejecuta el Fundador) ----------
 /** Ejecutar una vez. */
 function instalarProveedores() {
-  pvHoja_('Proveedores', PV_COLS); pvHoja_('Catálogo proveedores', PV_CAT); pvHoja_('Cargas proveedores', PV_LOG);
+  pvHoja_('Vendemos por ti', PV_COLS); pvHoja_('Catálogo proveedores', PV_CAT); pvHoja_('Cargas proveedores', PV_LOG);
   const it = DriveApp.getFoldersByName(PV_CARPETA); if (!it.hasNext()) DriveApp.createFolder(PV_CARPETA);
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'procesarProveedores').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('procesarProveedores').timeBased().everyHours(1).create();
@@ -231,7 +231,7 @@ function instalarProveedores() {
 
 /** Estado «Invitar» → crea ID, clave y carpeta, y envía la invitación con su enlace. */
 function procesarProveedores() {
-  const sh = pvHoja_('Proveedores', PV_COLS), t = pvLeer_(sh);
+  const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
   let n = t.filas.reduce((m, r) => Math.max(m, parseInt(String(r.ID).replace(/\D/g, ''), 10) || 0), 0);
   t.filas.forEach(p => {
     if (!p.Proveedor) return;
@@ -259,6 +259,6 @@ function procesarProveedores() {
 
 /** Enlace de un proveedor (para enviarlo tú por WhatsApp): ver registro de ejecución. */
 function enlaceProveedor(id) {
-  const p = pvLeer_(pvHoja_('Proveedores', PV_COLS)).filas.find(r => r.ID === (id || 'PRV-001'));
+  const p = pvLeer_(pvHoja_('Vendemos por ti', PV_COLS)).filas.find(r => r.ID === (id || 'PRV-001'));
   Logger.log(p && p.Clave ? PV_PORTAL + '?k=' + p.Clave : 'Sin clave: pon Estado «Invitar» y ejecuta procesarProveedores');
 }

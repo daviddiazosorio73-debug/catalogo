@@ -723,7 +723,7 @@ function altaCliente_(sh, x, nota, llamarHoy) {
 
 // =====================================================================
 //  STOCK de proveedores · importación varias veces al día · reporte diario de faltantes
-//  Hojas en la base maestra: «Stock», «Proveedores», «Cotizaciones», «Faltantes».
+//  Hojas en la base maestra: «Stock», «Vendemos por ti», «Cotizaciones», «Faltantes».
 // =====================================================================
 const claveM_ = s => String(s || '').toUpperCase().replace(/[^A-Z0-9.]/g, '');
 function base_() { return SpreadsheetApp.openById(BASE_MAESTRA); }
@@ -745,7 +745,7 @@ function stockMapa_() {
  * con esta cuenta). Reemplaza solo las filas de ese proveedor. Corre cada hora de 7 a. m. a 8 p. m.
  */
 function importarStock() {
-  const b = base_(), pv = b.getSheetByName('Proveedores'), st = b.getSheetByName('Stock');
+  const b = base_(), pv = b.getSheetByName('Vendemos por ti'), st = b.getSheetByName('Stock');
   if (!pv || !st || pv.getLastRow() < 2) return;
   const h = pv.getRange(1, 1, 1, pv.getLastColumn()).getValues()[0].map(String);
   const c = n => h.findIndex(x => x.indexOf(n) === 0);
