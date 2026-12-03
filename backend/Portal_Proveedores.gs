@@ -8,7 +8,7 @@
  * Luego: Implementar → Gestionar implementaciones → editar → Nueva versión (la URL /exec no cambia).
  *
  * Flujo:
- *  1. Invitar: en la hoja «Vendemos por ti» escribe Proveedor + Correo ventas y pon Estado = «Invitar».
+ *  1. Invitar: en la hoja «Vendemos por ti» escribe Proveedor + Correo (CONFIDENCIAL) y pon Estado = «Invitar».
  *     Cada hora (o al ejecutar `procesarProveedores`) se crea su ID, su clave, su carpeta y se le envía la invitación.
  *     Las solicitudes que llegan desde el portal entran con Estado «Solicitud»: cámbialo a «Invitar» para aprobarlas.
  *  2. El proveedor sube: catálogo con precios, imágenes, stock (archivo o Google Sheets automático) y sus datos.
@@ -23,8 +23,8 @@
 const PV_PORTAL = 'https://daviddiazosorio73-debug.github.io/catalogo/proveedores/';
 const PV_CARPETA = 'Tecno Log IA · Proveedores';
 const PV_MAX_MB = 25;
-const PV_COLS = ['ID', 'Proveedor', 'Estado', 'RUC', 'Contacto', 'Correo ventas', 'Teléfono', 'Rubro / marcas',
-  'Condiciones', 'Modo stock', 'Hoja de stock', 'Pestaña', 'Columna modelo', 'Columna disponible', 'Columna marca',
+const PV_COLS = ['ID', 'Proveedor', 'Estado', 'RUC', 'Contacto', 'Correo (CONFIDENCIAL)', 'Teléfono (CONFIDENCIAL)', 'Marcas',
+  'Condiciones del proveedor', 'Modo stock', 'Hoja de stock (URL o ID)', 'Pestaña', 'Columna modelo', 'Columna disponible', 'Columna marca (opcional)',
   'Última importación', 'Último catálogo', 'Imágenes', 'Carpeta', 'Clave', 'Fecha alta', 'Notas'];
 const PV_CAT = ['Fecha', 'ID proveedor', 'Proveedor', 'Modelo', 'Clave', 'Descripción', 'Marca', 'Categoría',
   'Precio Tecno Log IA', 'Moneda', 'IGV incluido', 'Stock', 'Estado', 'Notas'];
@@ -101,16 +101,16 @@ function pvSolicitud_(d) {
   if (!emp || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) return { ok: false, error: 'Falta la empresa o un correo válido' };
   if (String(d.web || '')) return { ok: true }; // trampa anti-bots
   const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
-  if (t.filas.some(r => String(r['Correo ventas']).toLowerCase() === correo.toLowerCase())) return { ok: true, msg: 'Ya tenemos tu solicitud; te escribiremos pronto.' };
+  if (t.filas.some(r => String(r['Correo (CONFIDENCIAL)']).toLowerCase() === correo.toLowerCase())) return { ok: true, msg: 'Ya tenemos tu solicitud; te escribiremos pronto.' };
   const fila = PV_COLS.map(() => '');
   const v = { 'Proveedor': emp, 'Estado': 'Solicitud', 'RUC': "'" + pvTxt_(d.ruc, 11).replace(/\D/g, ''), 'Contacto': pvTxt_(d.contacto, 80),
-    'Correo ventas': correo, 'Teléfono': "'" + pvTxt_(d.telefono, 20), 'Rubro / marcas': pvTxt_(d.rubro, 300), 'Fecha alta': new Date(), 'Notas': 'Solicitud desde el portal' };
+    'Correo (CONFIDENCIAL)': correo, 'Teléfono (CONFIDENCIAL)': "'" + pvTxt_(d.telefono, 20), 'Marcas': pvTxt_(d.rubro, 300), 'Fecha alta': new Date(), 'Notas': 'Solicitud desde el portal' };
   const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
   const r = h.map(c => v[c] !== undefined ? v[c] : '');
   sh.appendRow(r);
   try {
     MailApp.sendEmail({ to: pvCorreoAdmin_(), subject: 'Nueva solicitud de proveedor: ' + emp,
-      htmlBody: '<p><b>' + emp + '</b> (RUC ' + (v.RUC.slice(1) || '—') + ') pidió acceso al portal de proveedores.</p><p>Rubro / marcas: ' + v['Rubro / marcas'] +
+      htmlBody: '<p><b>' + emp + '</b> (RUC ' + (v.RUC.slice(1) || '—') + ') pidió acceso al portal de proveedores.</p><p>Rubro / marcas: ' + v['Marcas'] +
         '</p><p>Para aprobar: hoja «Vendemos por ti» → Estado = <b>Invitar</b>.</p>' });
   } catch (e) { /* */ }
   return { ok: true, msg: 'Solicitud recibida. Te enviaremos tu enlace de acceso por correo.' };
@@ -123,15 +123,15 @@ function pvPerfil_(x) {
     .filter(r => r[1] === p.ID).slice(-15).reverse()
     .map(r => ({ fecha: Utilities.formatDate(new Date(r[0]), ZONA, 'dd/MM/yyyy HH:mm'), tipo: r[3], archivo: String(r[4]).slice(0, 80), filas: r[5], detalle: String(r[6]).slice(0, 120) })) : [];
   if (/invitado/i.test(p.Estado)) pvSet_(x.sh, x.h, p._fila, { 'Estado': 'Activo' });
-  return { ok: true, id: p.ID, proveedor: p.Proveedor, contacto: p.Contacto, correo: p['Correo ventas'], telefono: String(p['Teléfono']).replace(/^'/, ''),
-    ruc: String(p.RUC).replace(/^'/, ''), rubro: p['Rubro / marcas'], condiciones: p.Condiciones, modoStock: p['Modo stock'] || '',
-    hojaStock: p['Hoja de stock'] || '', ultImport: String(p['Última importación'] || ''), ultCatalogo: String(p['Último catálogo'] || ''),
+  return { ok: true, id: p.ID, proveedor: p.Proveedor, contacto: p.Contacto, correo: p['Correo (CONFIDENCIAL)'], telefono: String(p['Teléfono (CONFIDENCIAL)']).replace(/^'/, ''),
+    ruc: String(p.RUC).replace(/^'/, ''), rubro: p['Marcas'], condiciones: p['Condiciones del proveedor'], modoStock: p['Modo stock'] || '',
+    hojaStock: p['Hoja de stock (URL o ID)'] || '', ultImport: String(p['Última importación'] || ''), ultCatalogo: String(p['Último catálogo'] || ''),
     imagenes: p['Imágenes'] || 0, cuentaLectura: Session.getEffectiveUser().getEmail(), maxMB: PV_MAX_MB, cargas: ult };
 }
 
 function pvDatos_(x, d) {
-  pvSet_(x.sh, x.h, x.p._fila, { 'Contacto': pvTxt_(d.contacto, 80), 'Correo ventas': pvTxt_(d.correo, 120), 'Teléfono': "'" + pvTxt_(d.telefono, 20),
-    'RUC': "'" + pvTxt_(d.ruc, 11).replace(/\D/g, ''), 'Rubro / marcas': pvTxt_(d.rubro, 300), 'Condiciones': pvTxt_(d.condiciones, 500) });
+  pvSet_(x.sh, x.h, x.p._fila, { 'Contacto': pvTxt_(d.contacto, 80), 'Correo (CONFIDENCIAL)': pvTxt_(d.correo, 120), 'Teléfono (CONFIDENCIAL)': "'" + pvTxt_(d.telefono, 20),
+    'RUC': "'" + pvTxt_(d.ruc, 11).replace(/\D/g, ''), 'Marcas': pvTxt_(d.rubro, 300), 'Condiciones del proveedor': pvTxt_(d.condiciones, 500) });
   pvLog_(x.p, 'Datos', '', '', 'Actualizó datos de contacto y condiciones');
   return { ok: true, msg: 'Datos guardados' };
 }
@@ -167,7 +167,7 @@ function pvFilas_(x, d) {
     if (st.getLastRow() > 1) st.getRange(2, 1, st.getLastRow() - 1, 12).clearContent();
     if (quedan.length) st.getRange(2, 1, quedan.length, 12).setValues(quedan);
     // carga manual: apaga la importación automática para que no la pise
-    pvSet_(x.sh, x.h, p._fila, { 'Modo stock': 'Archivo', 'Hoja de stock': '', 'Última importación': ahora + ' · ' + nuevas.length + ' modelos (portal)' });
+    pvSet_(x.sh, x.h, p._fila, { 'Modo stock': 'Archivo', 'Hoja de stock (URL o ID)': '', 'Última importación': ahora + ' · ' + nuevas.length + ' modelos (portal)' });
     pvLog_(p, 'Stock', pvTxt_(d.archivo, 120), nuevas.length, 'Reemplazó su stock');
     return { ok: true, msg: nuevas.length + ' modelos de stock actualizados' };
   }
@@ -208,8 +208,8 @@ function pvEnlace_(x, d) {
     const id = (url.match(/[-\w]{25,}/) || [])[0];
     try { SpreadsheetApp.openById(id).getSheets(); }
     catch (e) { return { ok: false, error: 'No puedo abrir esa hoja. Compártela (Lector) con ' + Session.getEffectiveUser().getEmail() }; }
-    pvSet_(x.sh, x.h, p._fila, { 'Modo stock': 'Automático', 'Hoja de stock': url, 'Pestaña': pvTxt_(d.pestana, 60),
-      'Columna modelo': pvTxt_(d.colModelo, 60) || 'modelo', 'Columna disponible': pvTxt_(d.colDisponible, 60) || 'disponible', 'Columna marca': pvTxt_(d.colMarca, 60) });
+    pvSet_(x.sh, x.h, p._fila, { 'Modo stock': 'Automático', 'Hoja de stock (URL o ID)': url, 'Pestaña': pvTxt_(d.pestana, 60),
+      'Columna modelo': pvTxt_(d.colModelo, 60) || 'modelo', 'Columna disponible': pvTxt_(d.colDisponible, 60) || 'disponible', 'Columna marca (opcional)': pvTxt_(d.colMarca, 60) });
     pvLog_(p, 'Stock automático', url, '', 'Se importará cada hora (7 a. m. – 8 p. m.)');
     return { ok: true, msg: 'Listo: leeremos tu stock cada hora, de 7 a. m. a 8 p. m.' };
   }
@@ -238,8 +238,8 @@ function procesarProveedores() {
     const cambios = {};
     if (!p.ID) { p.ID = 'PRV-' + ('00' + (++n)).slice(-3); cambios.ID = p.ID; }
     if (!/^invitar$/i.test(String(p.Estado).trim())) { if (Object.keys(cambios).length) pvSet_(sh, t.h, p._fila, cambios); return; }
-    const correo = String(p['Correo ventas'] || '').trim();
-    if (!correo) { pvSet_(sh, t.h, p._fila, Object.assign(cambios, { 'Notas': 'Falta «Correo ventas» para invitar' })); return; }
+    const correo = String(p['Correo (CONFIDENCIAL)'] || '').trim();
+    if (!correo) { pvSet_(sh, t.h, p._fila, Object.assign(cambios, { 'Notas': 'Falta «Correo (CONFIDENCIAL)» para invitar' })); return; }
     if (!/^[a-f0-9]{32}$/.test(String(p.Clave))) { p.Clave = Utilities.getUuid().replace(/-/g, ''); cambios.Clave = p.Clave; }
     cambios.Carpeta = pvCarpeta_(p).getUrl();
     if (!p['Fecha alta']) cambios['Fecha alta'] = new Date();
