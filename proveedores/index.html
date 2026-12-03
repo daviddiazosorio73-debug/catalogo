@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portal de Proveedores · Tecno Log IA</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="Portal privado para proveedores de Tecno Log IA: catálogo con precios, imágenes, stock y datos de venta.">
+<link rel="icon" href="../assets/icon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0f5;--card:#fff;--ink:#151823;--mute:#5d6378;--line:#dfe2ea;--g1:#363A4A;--red:#FF2D55;--cyan:#22E1FF;--gold:#FFD24A;--ok:#16a34a;--r:16px;--sh:0 8px 28px rgba(20,24,35,.10);font-family:'Space Grotesk',system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}[hidden]{display:none!important}
+header{background:linear-gradient(120deg,#151823,#363A4A);color:#fff;padding:18px 20px}
+header .in{max-width:1080px;margin:auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header img{height:34px}header h1{font-size:20px;margin:0;font-weight:600}header small{color:var(--cyan);display:block;font-size:13px}
+main{max-width:1080px;margin:20px auto;padding:0 16px 60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:18px}
+.card h2{font-size:17px;margin:0 0 4px;display:flex;gap:8px;align-items:center}.card p.t{color:var(--mute);font-size:14px;margin:0 0 12px}
+.drop{border:2px dashed #b8bdcc;border-radius:12px;padding:22px 12px;text-align:center;color:var(--mute);cursor:pointer;transition:.15s;font-size:14px}
+.drop.on{border-color:var(--cyan);background:#e9fbff;color:var(--ink)}.drop b{color:var(--ink)}
+input,select,textarea{font:inherit;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+label{font-size:13px;color:var(--mute);display:block;margin:8px 0 3px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer;margin-top:10px}
+.btn.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
+.msg{font-size:14px;margin-top:8px}.msg.ok{color:var(--ok)}.msg.err{color:#c81e3d}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.prev{overflow:auto;max-height:180px;border:1px solid var(--line);border-radius:10px;margin-top:8px;font-size:12px}
+.prev table{border-collapse:collapse;width:100%}.prev td,.prev th{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--ok))}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px}.kpi{background:#fff;border-radius:12px;padding:10px 14px;box-shadow:var(--sh);font-size:13px;color:var(--mute)}.kpi b{display:block;color:var(--ink);font-size:15px}
+.hist{font-size:13px;width:100%;border-collapse:collapse}.hist td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.note{font-size:12px;color:var(--mute);margin-top:6px}
+.hero{background:#fff;border-radius:var(--r);box-shadow:var(--sh);padding:22px;margin-bottom:16px}.hero h2{margin:0 0 6px}
+ul.ben{margin:8px 0 0;padding-left:18px;color:var(--mute);font-size:14px}ul.ben li{margin:4px 0}
+.hp{position:absolute;left:-5000px}
+</style>
+</head>
+<body>
+<header><div class="in"><img src="../assets/logo-wordmark.png" alt="Tecno Log IA" onerror="this.remove()"><div><h1>Portal de Proveedores</h1><small id="sub">Solo para proveedores autorizados</small></div></div></header>
+<main>
+  <!-- Sin enlace: presentación + solicitud -->
+  <section id="publico" hidden>
+    <div class="hero">
+      <h2>Venda más a distribuidores y mayoristas de todo el Perú</h2>
+      <p class="t">Tecno Log IA es un canal multimarca B2B: publicamos su catálogo, lo promovemos y le traemos pedidos de distribuidores. Usted sube su información aquí, en minutos.</p>
+      <ul class="ben">
+        <li>Catálogo web con fichas optimizadas para Google y para asistentes de IA.</li>
+        <li>Llamadas y seguimiento a nuestra base de distribuidores, de lunes a jueves.</li>
+        <li>Pedidos con orden de compra firmada y datos completos para facturar y despachar.</li>
+      </ul>
+    </div>
+    <div class="card" style="max-width:640px">
+      <h2>Solicitar acceso</h2><p class="t">Revisamos su solicitud y le enviamos su enlace privado por correo.</p>
+      <form id="fSol">
+        <div class="row"><div><label>Empresa *</label><input name="empresa" required></div><div><label>RUC</label><input name="ruc" inputmode="numeric" maxlength="11"></div></div>
+        <div class="row"><div><label>Persona de contacto</label><input name="contacto"></div><div><label>Teléfono / WhatsApp</label><input name="telefono"></div></div>
+        <label>Correo de ventas *</label><input name="correo" type="email" required>
+        <label>Rubro y marcas que comercializa</label><textarea name="rubro" rows="2"></textarea>
+        <input class="hp" name="web" tabindex="-1" autocomplete="off">
+        <button class="btn">Enviar solicitud</button><div class="msg" id="mSol"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Con enlace: portal -->
+  <section id="privado" hidden>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card">
+        <h2>📘 Catálogo con precios</h2>
+        <p class="t">Sus precios para Tecno Log IA. Excel o CSV (lo leemos al instante) o PDF.</p>
+        <div class="drop" data-for="cat"><b>Arrastre y suelte</b> su archivo aquí<br>o haga clic para elegirlo<br><small>.xlsx · .xls · .csv · .pdf</small></div>
+        <input type="file" id="cat" accept=".xlsx,.xls,.csv,.pdf" hidden>
+        <div id="catMap" hidden>
+          <div class="row"><div><label>Modelo / SKU *</label><select data-c="modelo"></select></div><div><label>Precio para nosotros *</label><select data-c="precio"></select></div></div>
+          <div class="row"><div><label>Descripción</label><select data-c="descripcion"></select></div><div><label>Marca</label><select data-c="marca"></select></div></div>
+          <div class="row"><div><label>Categoría</label><select data-c="categoria"></select></div><div><label>Stock</label><select data-c="stock"></select></div></div>
+          <div class="row"><div><label>Moneda</label><select id="moneda"><option>PEN</option><option>USD</option></select></div><div><label>¿Precio incluye IGV?</label><select id="igv"><option value="1">Sí</option><option value="0">No</option></select></div></div>
+          <div class="prev" id="catPrev"></div>
+        </div>
+        <button class="btn" id="catEnv" disabled>Enviar catálogo</button>
+        <div class="bar" hidden><i></i></div><div class="msg" id="mCat"></div>
+        <label>…o pegue un enlace de Google Drive</label><div class="row"><input id="catUrl" placeholder="https://drive.google.com/…"><button class="btn alt" data-link="catalogo" data-src="catUrl" data-m="mCat" style="margin:0">Enviar enlace</button></div>
+      </div>
+
+      <div class="card">
+        <h2>🖼️ Imágenes de productos</h2>
+        <p class="t">Nombre cada foto con el <b>modelo</b> (ej. <code>BLSTKAG-RD.jpg</code>; varias: <code>BLSTKAG-RD-2.jpg</code>). Fondo blanco, mínimo 1000 px.</p>
+        <div class="drop" data-for="img"><b>Arrastre y suelte</b> sus fotos aquí<br>o haga clic para elegirlas<br><small>.jpg · .png · .webp (varias a la vez)</small></div>
+        <input type="file" id="img" accept="image/*" multiple hidden>
+        <div class="bar" hidden><i></i></div><div class="msg" id="mImg"></div>
+        <label>…o pegue el enlace de su carpeta de Google Drive</label><div class="row"><input id="imgUrl" placeholder="https://drive.google.com/drive/folders/…"><button class="btn alt" data-link="imagenes" data-src="imgUrl" data-m="mImg" style="margin:0">Enviar enlace</button></div>
+      </div>
+
+      <div class="card">
+        <h2>📦 Stock</h2>
+        <p class="t">Elija cómo nos llega su stock. Con su stock al día solo le enviamos pedidos que puede atender.</p>
+        <div class="tabs"><button class="on" data-tab="stA">Subir archivo diario</button><button data-tab="stB">Automático (Google Sheets)</button></div>
+        <div id="stA">
+          <div class="drop" data-for="stk"><b>Arrastre y suelte</b> su archivo de stock<br><small>.xlsx · .xls · .csv</small></div>
+          <input type="file" id="stk" accept=".xlsx,.xls,.csv" hidden>
+          <div id="stkMap" hidden>
+            <div class="row"><div><label>Modelo / SKU *</label><select data-s="modelo"></select></div><div><label>Disponible *</label><select data-s="disp"></select></div></div>
+            <label>Marca</label><select data-s="marca"></select>
+            <div class="prev" id="stkPrev"></div>
+          </div>
+          <button class="btn" id="stkEnv" disabled>Actualizar stock</button><div class="msg" id="mStk"></div>
+        </div>
+        <div id="stB" hidden>
+          <p class="note">Comparta su hoja de Google (Lector) con <b id="cuenta">nuestra cuenta</b>. La leemos cada hora, de 7 a. m. a 8 p. m.</p>
+          <label>Enlace de la hoja</label><input id="stUrl" placeholder="https://docs.google.com/spreadsheets/…">
+          <div class="row"><div><label>Pestaña (vacío = la primera)</label><input id="stPes"></div><div><label>Columna marca (opcional)</label><input id="stMar"></div></div>
+          <div class="row"><div><label>Columna modelo</label><input id="stMod" value="modelo"></div><div><label>Columna disponible</label><input id="stDis" value="disponible"></div></div>
+          <button class="btn" id="stAuto">Activar stock automático</button><div class="msg" id="mStB"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>✉️ Datos de venta</h2>
+        <p class="t">A dónde enviamos órdenes de compra y consultas. Uso interno: no se publican.</p>
+        <form id="fDat">
+          <div class="row"><div><label>Contacto comercial</label><input name="contacto"></div><div><label>Teléfono / WhatsApp</label><input name="telefono"></div></div>
+          <div class="row"><div><label>Correo de ventas *</label><input name="correo" type="email" required></div><div><label>RUC</label><input name="ruc" maxlength="11"></div></div>
+          <label>Rubro y marcas</label><input name="rubro">
+          <label>Condiciones (pedido mínimo, plazo de entrega, zonas de despacho, forma de pago)</label><textarea name="condiciones" rows="3"></textarea>
+          <button class="btn">Guardar datos</button><div class="msg" id="mDat"></div>
+        </form>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>🕘 Últimos envíos</h2><table class="hist" id="hist"></table></div>
+  </section>
+  <p class="msg err" id="mErr"></p>
+</main>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+<script src="portal.js" defer></script>
+</body>
+</html>

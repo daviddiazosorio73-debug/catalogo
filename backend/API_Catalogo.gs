@@ -10,6 +10,7 @@
  *  POST {accion:'orden', ...}    → registra la orden, genera el PDF con la firma, lo envía por correo y lo pone en tu lista «Hoy»
  *  POST {accion:'carrito', ...}  → guarda el carrito del cliente identificado (para carritos abandonados)
  *  POST {accion:'eventos', ...}  → búsquedas, productos vistos y agregados (métricas)
+ *  POST {accion:'prov_…', k, ...} → Portal de proveedores (ver Portal_Proveedores.gs)
  *  POST {accion:'asesor', ...}   → Asesor IA (Google Gemini) que arma pedidos con productos reales del catálogo
  *
  *  Instalación única: ejecutar «instalar» (crea los avisos por hora y el resumen diario de las 7 a. m.).
@@ -44,6 +45,7 @@ function doPost(e) {
     if (d.accion === 'cotizacion') return json_(registrarCotizacion_(d));
     if (d.accion === 'eventos') return json_(registrarEventos_(d));
     if (d.accion === 'asesor') return json_(asesor_(d));
+    if (String(d.accion || '').indexOf('prov_') === 0) return json_(portalProveedores_(d)); // Portal_Proveedores.gs
     return json_({ ok: false, error: 'Acción no válida' });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
