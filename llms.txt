@@ -1,6 +1,6 @@
 # Tecno Log IA
 
-> Catálogo peruano de equipamiento para hogar, industria y emprendedores. 972 productos con precio al público en soles (IGV incluido). Cotización por WhatsApp +51928146619. Actualizado 2026-12-03.
+> Catálogo peruano de equipamiento para hogar, industria y emprendedores. 972 productos con precio al público en soles (IGV incluido). Cotización por WhatsApp +51928146619. Actualizado 2026-12-04.
 
 ## Secciones
 - [Hogar](https://daviddiazosorio73-debug.github.io/catalogo/s/hogar/): Cocina, menaje y electrodomésticos para casa. 117 productos.
