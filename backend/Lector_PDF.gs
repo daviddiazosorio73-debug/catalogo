@@ -133,7 +133,7 @@ function lpLeer_(blob, p, tipo) {
   const cuerpo = {
     contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: Utilities.base64Encode(blob.getBytes()) } }, { text: prompt }] }],
     generationConfig: {
-      temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json',
+      maxOutputTokens: 32768, responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT', required: ['tipo', 'filas'],
         properties: {
@@ -147,22 +147,23 @@ function lpLeer_(blob, p, tipo) {
     }
   };
   // Gemini saturado (429/500/503): reintenta y cambia de modelo antes de rendirse
-  // 2.5 sin «razonamiento» = lectura rápida (Apps Script corta a los 6 min); el modelo de Config queda de respaldo
-  const modelos = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', modelo].filter((m, i, a) => a.indexOf(m) === i);
+  // Razonamiento mínimo = lectura rápida (Apps Script corta a los 6 min). Alias «latest»: Google los mantiene al día.
+  const modelos = ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest', modelo].filter((m, i, a) => a.indexOf(m) === i);
   const t0 = Date.now();
   let resp, err = 'sin respuesta';
   for (const m of modelos) {
     for (let k = 0; k < 2; k++) {
       if (Date.now() - t0 > 200000) break;                       // margen para no pasar los 6 min
-      const gc = Object.assign({}, cuerpo.generationConfig, /2\.5/.test(m) ? { thinkingConfig: { thinkingBudget: 0 } } : {});
+      const gc = Object.assign({}, cuerpo.generationConfig, k === 0 ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {});
       resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent',
         { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() },
           payload: JSON.stringify(Object.assign({}, cuerpo, { generationConfig: gc })), muteHttpExceptions: true });
       const code = resp.getResponseCode();
       if (code === 200) break;
       err = 'Gemini ' + code + ' (' + m + '): ' + resp.getContentText().slice(0, 160);
-      if ([429, 500, 503].indexOf(code) < 0) throw new Error(err);
-      Utilities.sleep(k ? 15000 : 5000);
+      if (code === 404) break;                                   // modelo retirado → siguiente
+      if ([400, 429, 500, 503].indexOf(code) < 0) throw new Error(err);
+      if (code !== 400) Utilities.sleep(k ? 15000 : 5000);       // 400 = sin «minimal» → reintenta sin él
     }
     if (resp && resp.getResponseCode() === 200) break;
   }
