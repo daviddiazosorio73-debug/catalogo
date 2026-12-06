@@ -65,8 +65,14 @@
   }
 
   // PDF → lectura con IA al instante; si el servidor aún no la tiene, queda para la lectura horaria
-  async function leerPDF(tipo, id) {
-    try { const r = await api({ accion: 'prov_pdf', tipo, id }); [60000, 120000, 180000].forEach(ms => setTimeout(cargar, ms)); return '✔ ' + r.msg; }
+  async function leerPDF(tipo, id, m) {
+    try {
+      const r = await api({ accion: 'prov_pdf', tipo, id });
+      msg(m, '✔ ' + r.msg, true);
+      // lectura inmediata en el servidor; si falla la conexión, el disparador de respaldo la hace igual
+      try { const f = await api({ accion: 'prov_pdf', tipo, id, leer: 1 }); cargar(); return '✔ ' + f.msg; }
+      catch (y) { [60000, 120000].forEach(ms => setTimeout(cargar, ms)); return '✔ ' + r.msg; }
+    }
     catch (x) { return /no válida|no disponible/i.test(x.message) ? '✔ PDF recibido: lo procesamos en la próxima hora y lo verá en «Últimos envíos».' : '✔ PDF recibido. ' + x.message; }
   }
 
@@ -89,7 +95,7 @@
         if (!filas.length) throw new Error('La columna de modelo está vacía');
         const r = await api({ accion: 'prov_filas', tipo: 'catalogo', archivo: cat.file.name, filas, moneda: $('#moneda').value, igv: $('#igv').value === '1' });
         msg('mCat', '✔ ' + r.msg, true);
-      } else { msg('mCat', 'Enviando…', true); msg('mCat', await leerPDF('catalogo', up.id), true); }
+      } else { msg('mCat', 'Enviando…', true); msg('mCat', await leerPDF('catalogo', up.id, 'mCat'), true); }
       barra(card, 100); cargar();
     } catch (x) { msg('mCat', x.message); b.disabled = false; } finally { setTimeout(() => barra(card, null), 1500); }
   };
@@ -127,7 +133,7 @@
   $('#stkEnv').onclick = async () => {
     const b = $('#stkEnv'); b.disabled = true;
     try {
-      if (stk.pdf) { const up = await subirArchivo('stock', stk.file); msg('mStk', 'Enviando…', true); msg('mStk', await leerPDF('stock', up.id), true); cargar(); return; }
+      if (stk.pdf) { const up = await subirArchivo('stock', stk.file); msg('mStk', 'Enviando…', true); msg('mStk', await leerPDF('stock', up.id, 'mStk'), true); cargar(); return; }
       const filas = filasDe($('#stkMap'), 'data-s', stk.datos);
       subirArchivo('stock', stk.file).catch(() => { }); // copia del archivo en Drive
       const r = await api({ accion: 'prov_filas', tipo: 'stock', archivo: stk.file.name, filas });

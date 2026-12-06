@@ -109,11 +109,17 @@ function lpPortal_(x, d) {
   const par = f.getParents(); if (!par.hasNext() || par.next().getId() !== pvCarpeta_(x.p, sub).getId()) return { ok: false, error: 'Archivo no válido' };
   if (lpLeido_(f.getId())) return { ok: true, msg: 'Ya procesado' };
   const props = PropertiesService.getScriptProperties();
+  if (d.leer) {                                                   // 2.ª llamada del portal: leer ya (sin esperar al disparador)
+    if (!props.getProperty('lpq_' + f.getId())) return { ok: true, msg: 'Ya procesado' };
+    const lock = LockService.getScriptLock(); if (!lock.tryLock(10000)) return { ok: true, msg: 'En cola: lo verá en «Últimos envíos».' };
+    try { props.deleteProperty('lpq_' + f.getId()); const r = lpUno_(x, f, tipo); return r && r.ok ? { ok: true, msg: 'PDF leído con IA: ' + r.msg } : (r || { ok: true, msg: 'En cola: lo verá en «Últimos envíos».' }); }
+    finally { lock.releaseLock(); }
+  }
   props.setProperty('lpq_' + f.getId(), JSON.stringify({ id: x.p.ID, tipo: tipo }));
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'procesarColaPDF'))
     ScriptApp.newTrigger('procesarColaPDF').timeBased().after(1000).create();
   pvLog_(x.p, 'PDF en cola', f.getUrl(), '', 'Se lee con IA en 1-2 minutos');
-  return { ok: true, msg: 'PDF recibido. Lo leemos con IA en 1-2 minutos: verá el resultado en «Últimos envíos».' };
+  return { ok: true, msg: 'PDF recibido. Leyéndolo con IA (unos 30-60 s); puede cerrar la página: el resultado queda en «Últimos envíos».' };
 }
 
 /** Disparador de un solo uso: lee los PDF en cola del portal. */
@@ -131,16 +137,24 @@ function procesarColaPDF() {
       props.deleteProperty(k);
       const p = t.filas.find(r => r.ID === q.id); if (!p || lpLeido_(fid)) continue;
       let f; try { f = DriveApp.getFileById(fid); } catch (e) { continue; }
-      lpMarcar_(fid);
-      try {
-        const r = lpProcesar_({ sh: sh, h: t.h, p: p }, f, q.tipo === 'stock' ? 'stock' : '');
-        if (r && !r.ok) pvLog_(p, 'Lector PDF', f.getUrl(), 0, r.error);
-      } catch (e) {
-        pvLog_(p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
-        if (/saturado/.test(e.message)) releerPDF(fid);           // la lectura horaria lo reintenta
-      }
+      lpUno_({ sh: sh, h: t.h, p: p }, f, q.tipo);
     }
   } finally { lock.releaseLock(); }
+}
+
+/** Lee un PDF de la cola; si Gemini está saturado lo deja para la lectura horaria. */
+function lpUno_(x, f, tipo) {
+  if (lpLeido_(f.getId())) return { ok: true, msg: 'Ya procesado' };
+  lpMarcar_(f.getId());
+  try {
+    const r = lpProcesar_(x, f, tipo === 'stock' ? 'stock' : '');
+    if (r && !r.ok) pvLog_(x.p, 'Lector PDF', f.getUrl(), 0, r.error);
+    return r;
+  } catch (e) {
+    pvLog_(x.p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
+    if (/saturado/.test(e.message)) { releerPDF(f.getId()); return { ok: true, msg: 'El lector IA está ocupado: lo procesamos en la próxima hora.' }; }
+    return { ok: false, error: 'No pudimos leer el PDF (' + e.message.slice(0, 80) + '). Lo revisamos nosotros.' };
+  }
 }
 
 /** Llama a Gemini con el PDF y devuelve {tipo, moneda, igv, nota, filas:[...]}. */
