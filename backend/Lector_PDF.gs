@@ -14,6 +14,8 @@
  *       stock    → «Stock» (reemplaza solo el stock de ese proveedor)
  *     y deja constancia en «Cargas proveedores». Si la IA no saca filas, NO borra nada.
  *
+ * Portal: al subir un PDF de catálogo o stock se lee al instante (accion «prov_pdf» en Portal_Proveedores.gs).
+ *
  * Instalación única: ejecutar `instalarLectorPDF` (pide permiso de Gmail y Drive). Los PDF y correos que ya existen
  * quedan como «ya leídos»: desde ahí solo se procesa lo nuevo.
  * Prueba sin escribir nada: poner un ID de PDF en PRUEBA_PDF_ID y ejecutar `probarLectorPDF` → ver registro.
@@ -88,10 +90,23 @@ function lpCorreo_(x) {
 function lpProcesar_(x, f, tipo) {
   const r = lpLeer_(f.getBlob(), x.p, tipo);
   const filas = r.filas || [];
-  if (!filas.length) { pvLog_(x.p, 'Lector PDF', f.getUrl(), 0, 'La IA no encontró filas: no se cambió nada'); return; }
+  if (!filas.length) { pvLog_(x.p, 'Lector PDF', f.getUrl(), 0, 'La IA no encontró filas: no se cambió nada'); return { ok: false, error: 'No encontramos productos en el PDF. Revise que no sea una imagen escaneada o envíe Excel.' }; }
   const d = { tipo: r.tipo === 'stock' ? 'stock' : 'catalogo', filas: filas, moneda: r.moneda || 'PEN', igv: r.igv !== false, archivo: 'PDF · ' + f.getName() };
   const res = pvFilas_(x, d);
   pvLog_(x.p, 'Lector PDF', f.getUrl(), filas.length, (res.ok ? res.msg : 'Error: ' + res.error) + (r.nota ? ' · ' + r.nota : ''));
+  return res;
+}
+
+/** Portal: el proveedor sube un PDF (catálogo o stock) y se lee al instante. Llamado desde portalProveedores_ (accion prov_pdf). */
+function lpPortal_(x, d) {
+  if (!lpClave_()) return { ok: false, error: 'Lectura automática no disponible: lo procesamos en la próxima hora.' };
+  let f; try { f = DriveApp.getFileById(String(d.id || '')); } catch (e) { return { ok: false, error: 'Archivo no encontrado' }; }
+  const sub = d.tipo === 'stock' ? 'Stock' : 'Catálogo';
+  const par = f.getParents(); if (!par.hasNext() || par.next().getId() !== pvCarpeta_(x.p, sub).getId()) return { ok: false, error: 'Archivo no válido' };
+  if (lpLeido_(f.getId())) return { ok: true, msg: 'Ya procesado' };
+  lpMarcar_(f.getId());
+  try { const r = lpProcesar_(x, f, d.tipo === 'stock' ? 'stock' : ''); return r && r.ok ? { ok: true, msg: 'PDF leído con IA: ' + r.msg } : r; }
+  catch (e) { pvLog_(x.p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message); return { ok: false, error: 'No pudimos leer el PDF (' + e.message.slice(0, 80) + '). Lo revisamos nosotros.' }; }
 }
 
 /** Llama a Gemini con el PDF y devuelve {tipo, moneda, igv, nota, filas:[...]}. */

@@ -84,6 +84,7 @@ function pvCarpeta_(p, sub) {
 function portalProveedores_(d) {
   const a = String(d.accion || '');
   if (a === 'prov_solicitud') return pvSolicitud_(d);
+  if (a === 'prov_pdf') return lpPortal_(pvAuth_(d.k), d);       // Lector_PDF.gs (fuera del bloqueo: la IA tarda 1-2 min)
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const x = pvAuth_(d.k);

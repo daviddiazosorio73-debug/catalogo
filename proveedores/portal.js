@@ -64,26 +64,32 @@
     return api({ accion: 'prov_archivo', tipo, nombre: file.name, mime: file.type, b64: await b64(file) });
   }
 
+  // PDF → lectura con IA al instante; si el servidor aún no la tiene, queda para la lectura horaria
+  async function leerPDF(tipo, id) {
+    try { const r = await api({ accion: 'prov_pdf', tipo, id }); return '✔ ' + r.msg; }
+    catch (x) { return /no válida|no disponible/i.test(x.message) ? '✔ PDF recibido: lo procesamos en la próxima hora y lo verá en «Últimos envíos».' : '✔ PDF recibido. ' + x.message; }
+  }
+
   // ---------- catálogo ----------
   let cat = null;
   $('#cat').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; cat = { file: f }; msg('mCat', f.name, true); $('#catMap').hidden = true;
     try {
       if (!/\.pdf$/i.test(f.name)) { Object.assign(cat, await leerTabla(f)); mapear($('#catMap'), 'data-c', cat.head); vista($('#catPrev'), cat.head, cat.datos); $('#catMap').hidden = false; msg('mCat', cat.datos.length + ' filas leídas. Revise las columnas y envíe.', true); }
-      else msg('mCat', 'PDF listo para enviar: lo procesamos nosotros.', true);
+      else msg('mCat', 'PDF listo: al enviarlo lo leemos con IA (puede tardar 1-2 minutos).', true);
       $('#catEnv').disabled = false;
     } catch (x) { msg('mCat', x.message); }
   };
   $('#catEnv').onclick = async () => {
     const b = $('#catEnv'), card = b.closest('.card'); b.disabled = true; barra(card, 10);
     try {
-      await subirArchivo('catalogo', cat.file); barra(card, 60);
+      const up = await subirArchivo('catalogo', cat.file); barra(card, 40);
       if (cat.datos) {
         const filas = filasDe($('#catMap'), 'data-c', cat.datos);
         if (!filas.length) throw new Error('La columna de modelo está vacía');
         const r = await api({ accion: 'prov_filas', tipo: 'catalogo', archivo: cat.file.name, filas, moneda: $('#moneda').value, igv: $('#igv').value === '1' });
         msg('mCat', '✔ ' + r.msg, true);
-      } else msg('mCat', '✔ Catálogo recibido', true);
+      } else { msg('mCat', 'Leyendo el PDF con IA…', true); msg('mCat', await leerPDF('catalogo', up.id), true); }
       barra(card, 100); cargar();
     } catch (x) { msg('mCat', x.message); b.disabled = false; } finally { setTimeout(() => barra(card, null), 1500); }
   };
@@ -114,12 +120,14 @@
   let stk = null;
   $('#stk').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
+    if (/\.pdf$/i.test(f.name)) { stk = { file: f, pdf: true }; $('#stkMap').hidden = true; $('#stkEnv').disabled = false; msg('mStk', 'PDF listo: al enviarlo lo leemos con IA (1-2 minutos).', true); return; }
     try { stk = Object.assign({ file: f }, await leerTabla(f)); mapear($('#stkMap'), 'data-s', stk.head); vista($('#stkPrev'), stk.head, stk.datos); $('#stkMap').hidden = false; $('#stkEnv').disabled = false; msg('mStk', stk.datos.length + ' filas leídas', true); }
     catch (x) { msg('mStk', x.message); }
   };
   $('#stkEnv').onclick = async () => {
     const b = $('#stkEnv'); b.disabled = true;
     try {
+      if (stk.pdf) { const up = await subirArchivo('stock', stk.file); msg('mStk', 'Leyendo el PDF con IA…', true); msg('mStk', await leerPDF('stock', up.id), true); cargar(); return; }
       const filas = filasDe($('#stkMap'), 'data-s', stk.datos);
       subirArchivo('stock', stk.file).catch(() => { }); // copia del archivo en Drive
       const r = await api({ accion: 'prov_filas', tipo: 'stock', archivo: stk.file.name, filas });
