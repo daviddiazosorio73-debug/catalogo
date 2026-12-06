@@ -22,7 +22,7 @@
  */
 const LP_ETIQUETA = 'TLI-leido';
 const LP_MAX_MB = 18;                       // límite de envío directo a Gemini (~20 MB)
-const PRUEBA_PDF_ID = '';                   // ← ID de un PDF de Drive para probar (opcional)
+const PRUEBA_PDF_ID = '1zvO_YG7R8szEpAnCAlk9MWl4vS3KaYbl'; // Catálogo Oster Navidad 2026 (prueba)                   // ← ID de un PDF de Drive para probar (opcional)
 
 function instalarLectorPDF() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'leerPDFsProveedores').forEach(t => ScriptApp.deleteTrigger(t));
@@ -133,7 +133,7 @@ function lpLeer_(blob, p, tipo) {
   const cuerpo = {
     contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: Utilities.base64Encode(blob.getBytes()) } }, { text: prompt }] }],
     generationConfig: {
-      temperature: 0, maxOutputTokens: 65536, responseMimeType: 'application/json',
+      temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT', required: ['tipo', 'filas'],
         properties: {
@@ -147,21 +147,26 @@ function lpLeer_(blob, p, tipo) {
     }
   };
   // Gemini saturado (429/500/503): reintenta y cambia de modelo antes de rendirse
-  const modelos = [modelo, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter((m, i, a) => a.indexOf(m) === i);
-  let resp, err = '';
+  // 2.5 sin «razonamiento» = lectura rápida (Apps Script corta a los 6 min); el modelo de Config queda de respaldo
+  const modelos = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', modelo].filter((m, i, a) => a.indexOf(m) === i);
+  const t0 = Date.now();
+  let resp, err = 'sin respuesta';
   for (const m of modelos) {
     for (let k = 0; k < 2; k++) {
+      if (Date.now() - t0 > 200000) break;                       // margen para no pasar los 6 min
+      const gc = Object.assign({}, cuerpo.generationConfig, /2\.5/.test(m) ? { thinkingConfig: { thinkingBudget: 0 } } : {});
       resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent',
-        { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+        { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() },
+          payload: JSON.stringify(Object.assign({}, cuerpo, { generationConfig: gc })), muteHttpExceptions: true });
       const code = resp.getResponseCode();
       if (code === 200) break;
       err = 'Gemini ' + code + ' (' + m + '): ' + resp.getContentText().slice(0, 160);
       if ([429, 500, 503].indexOf(code) < 0) throw new Error(err);
       Utilities.sleep(k ? 15000 : 5000);
     }
-    if (resp.getResponseCode() === 200) break;
+    if (resp && resp.getResponseCode() === 200) break;
   }
-  if (resp.getResponseCode() !== 200) throw new Error(err + ' · Gemini está saturado: se reintenta en la próxima hora.');
+  if (!resp || resp.getResponseCode() !== 200) throw new Error(err + ' · Gemini está saturado: se reintenta en la próxima hora.');
   const j = JSON.parse(resp.getContentText()), c = (j.candidates || [])[0] || {};
   if (c.finishReason === 'MAX_TOKENS') throw new Error('PDF demasiado largo para una sola lectura: divídelo en partes');
   const txt = ((c.content || {}).parts || []).map(q => q.text || '').join('');
@@ -175,8 +180,8 @@ function lpLeer_(blob, p, tipo) {
 function probarLectorPDF() {
   if (!PRUEBA_PDF_ID) { Logger.log('Pon el ID de un PDF en PRUEBA_PDF_ID'); return; }
   const f = DriveApp.getFileById(PRUEBA_PDF_ID);
-  const r = lpLeer_(f.getBlob(), { Proveedor: 'Prueba', Marcas: '' }, '');
-  Logger.log('Tipo: ' + r.tipo + ' · Moneda: ' + r.moneda + ' · IGV incluido: ' + r.igv + ' · Filas: ' + (r.filas || []).length + (r.nota ? ' · Nota: ' + r.nota : ''));
+  const t = Date.now(), r = lpLeer_(f.getBlob(), { Proveedor: 'Prueba', Marcas: '' }, '');
+  Logger.log('Segundos: ' + Math.round((Date.now() - t) / 1000) + ' · ' + 'Tipo: ' + r.tipo + ' · Moneda: ' + r.moneda + ' · IGV incluido: ' + r.igv + ' · Filas: ' + (r.filas || []).length + (r.nota ? ' · Nota: ' + r.nota : ''));
   (r.filas || []).slice(0, 15).forEach(x => Logger.log(JSON.stringify(x)));
 }
 
