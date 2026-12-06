@@ -64,29 +64,21 @@
     return api({ accion: 'prov_archivo', tipo, nombre: file.name, mime: file.type, b64: await b64(file) });
   }
 
-  // PDF en dos pasos visibles: 1) envío y recepción del documento · 2) lectura con IA
+  // PDF: el proveedor solo espera el envío y la recepción. La lectura con IA es interna (servidor),
+  // se dispara sin esperar; si se corta, el disparador de respaldo la hace igual.
   async function enviarPDF(tipo, file, m, card) {
-    const el = $('#' + m), t0 = Date.now(), seg = t => Math.round((Date.now() - t) / 1000) + ' s';
-    const p = { e: { i: '⏳', t: 'Enviando documento…', d: t0 }, l: { i: '○', t: 'En espera', d: 0 } };
-    const pinta = () => { el.className = 'msg ok'; el.innerHTML =
-      `<div>${p.e.i} <b>1. Envío</b> · ${esc(p.e.t)}${p.e.d ? ' · ' + seg(p.e.d) : ''}</div>` +
-      `<div style="margin-top:4px">${p.l.i} <b>2. Lectura con IA</b> · ${esc(p.l.t)}${p.l.d ? ' · ' + seg(p.l.d) : ''}</div>`; };
-    let pct = 5; const reloj = setInterval(() => { if (p.l.d && pct < 95) { pct += 1; barra(card, pct); } pinta(); }, 1000);
-    const fin = (paso, icono, txt) => { const t = paso.d ? seg(paso.d) : ''; paso.i = icono; paso.t = txt + (t ? ' (' + t + ')' : ''); paso.d = 0; };
-    pinta(); barra(card, pct);
+    const el = $('#' + m), t0 = Date.now(), seg = () => Math.round((Date.now() - t0) / 1000) + ' s';
+    const reloj = setInterval(() => { el.className = 'msg ok'; el.textContent = '⏳ Enviando documento… ' + seg(); }, 1000);
+    el.className = 'msg ok'; el.textContent = '⏳ Enviando documento…'; barra(card, 20);
     try {
-      // 1) envío y recepción
-      let up, r;
-      try { up = await subirArchivo(tipo, file); r = await api({ accion: 'prov_pdf', tipo, id: up.id }); }
-      catch (x) { fin(p.e, '✖', x.message); p.l.t = 'No iniciada'; el.className = 'msg err'; return false; }
-      fin(p.e, '✔', 'Documento recibido'); pct = 50; barra(card, pct);
-      if (/ya procesado/i.test(r.msg)) { fin(p.l, '✔', 'Ya estaba leído'); return true; }
-      // 2) lectura con IA
-      p.l = { i: '⏳', t: 'Leyendo con IA… puede cerrar la página: el resultado queda en «Últimos envíos»', d: Date.now() }; pinta();
-      try { const f = await api({ accion: 'prov_pdf', tipo, id: up.id, leer: 1 }); fin(p.l, '✔', f.msg.replace(/^PDF leído con IA:\s*/, '')); }
-      catch (y) { fin(p.l, '⏳', 'En cola: lo verá en «Últimos envíos» en 1-2 min'); [60000, 120000].forEach(ms => setTimeout(cargar, ms)); }
-      barra(card, 100); cargar(); return true;
-    } finally { clearInterval(reloj); pinta(); }
+      const up = await subirArchivo(tipo, file); barra(card, 80);
+      await api({ accion: 'prov_pdf', tipo, id: up.id });
+      clearInterval(reloj); barra(card, 100);
+      el.className = 'msg ok'; el.textContent = '✔ Documento recibido (' + seg() + '). Gracias: nuestro equipo lo procesa.';
+      fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ k: K, accion: 'prov_pdf', tipo, id: up.id, leer: 1 }) }).then(() => cargar()).catch(() => { });
+      cargar(); return true;
+    } catch (x) { clearInterval(reloj); el.className = 'msg err'; el.textContent = '✖ ' + x.message; return false; }
   }
 
   // ---------- catálogo ----------
@@ -95,7 +87,7 @@
     const f = e.target.files[0]; if (!f) return; cat = { file: f }; msg('mCat', f.name, true); $('#catMap').hidden = true;
     try {
       if (!/\.pdf$/i.test(f.name)) { Object.assign(cat, await leerTabla(f)); mapear($('#catMap'), 'data-c', cat.head); vista($('#catPrev'), cat.head, cat.datos); $('#catMap').hidden = false; msg('mCat', cat.datos.length + ' filas leídas. Revise las columnas y envíe.', true); }
-      else msg('mCat', 'PDF listo. Al enviarlo verá 2 pasos: 1) envío del documento · 2) lectura con IA.', true);
+      else msg('mCat', 'PDF listo para enviar.', true);
       $('#catEnv').disabled = false;
     } catch (x) { msg('mCat', x.message); }
   };
@@ -141,7 +133,7 @@
   let stk = null;
   $('#stk').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    if (/\.pdf$/i.test(f.name)) { stk = { file: f, pdf: true }; $('#stkMap').hidden = true; $('#stkEnv').disabled = false; msg('mStk', 'PDF listo. Al enviarlo verá 2 pasos: 1) envío del documento · 2) lectura con IA.', true); return; }
+    if (/\.pdf$/i.test(f.name)) { stk = { file: f, pdf: true }; $('#stkMap').hidden = true; $('#stkEnv').disabled = false; msg('mStk', 'PDF listo para enviar.', true); return; }
     try { stk = Object.assign({ file: f }, await leerTabla(f)); mapear($('#stkMap'), 'data-s', stk.head); vista($('#stkPrev'), stk.head, stk.datos); $('#stkMap').hidden = false; $('#stkEnv').disabled = false; msg('mStk', stk.datos.length + ' filas leídas', true); }
     catch (x) { msg('mStk', x.message); }
   };
@@ -184,7 +176,7 @@
     $('#kpis').innerHTML = [['Catálogo', perfil.ultCatalogo || 'pendiente'], ['Imágenes', perfil.imagenes || 0],
       ['Stock (' + (perfil.modoStock || 'sin definir') + ')', perfil.ultImport || 'pendiente']].map(k => `<div class="kpi">${esc(k[0])}<b>${esc(k[1])}</b></div>`).join('');
     if (perfil.modoStock === 'Automático') { $('[data-tab=stB]').click(); $('#stUrl').value = perfil.hojaStock; }
-    $('#hist').innerHTML = (perfil.cargas || []).map(c => `<tr><td>${esc(c.fecha)}</td><td><b>${esc(c.tipo)}</b></td><td>${esc(c.detalle || c.archivo)}</td><td>${c.filas ? esc(c.filas) + ' filas' : ''}</td></tr>`).join('') || '<tr><td>Aún no hay envíos.</td></tr>';
+    $('#hist').innerHTML = (perfil.cargas || []).filter(c => !/^(Lector PDF|PDF en cola)$/.test(c.tipo)).map(c => `<tr><td>${esc(c.fecha)}</td><td><b>${esc(c.tipo)}</b></td><td>${esc(c.detalle || c.archivo)}</td><td>${c.filas ? esc(c.filas) + ' filas' : ''}</td></tr>`).join('') || '<tr><td>Aún no hay envíos.</td></tr>';
   }
 
   // ---------- inicio ----------
