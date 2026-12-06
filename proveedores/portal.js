@@ -64,16 +64,29 @@
     return api({ accion: 'prov_archivo', tipo, nombre: file.name, mime: file.type, b64: await b64(file) });
   }
 
-  // PDF → lectura con IA al instante; si el servidor aún no la tiene, queda para la lectura horaria
-  async function leerPDF(tipo, id, m) {
+  // PDF en dos pasos visibles: 1) envío y recepción del documento · 2) lectura con IA
+  async function enviarPDF(tipo, file, m, card) {
+    const el = $('#' + m), t0 = Date.now(), seg = t => Math.round((Date.now() - t) / 1000) + ' s';
+    const p = { e: { i: '⏳', t: 'Enviando documento…', d: t0 }, l: { i: '○', t: 'En espera', d: 0 } };
+    const pinta = () => { el.className = 'msg ok'; el.innerHTML =
+      `<div>${p.e.i} <b>1. Envío</b> · ${esc(p.e.t)}${p.e.d ? ' · ' + seg(p.e.d) : ''}</div>` +
+      `<div style="margin-top:4px">${p.l.i} <b>2. Lectura con IA</b> · ${esc(p.l.t)}${p.l.d ? ' · ' + seg(p.l.d) : ''}</div>`; };
+    let pct = 5; const reloj = setInterval(() => { if (p.l.d && pct < 95) { pct += 1; barra(card, pct); } pinta(); }, 1000);
+    const fin = (paso, icono, txt) => { const t = paso.d ? seg(paso.d) : ''; paso.i = icono; paso.t = txt + (t ? ' (' + t + ')' : ''); paso.d = 0; };
+    pinta(); barra(card, pct);
     try {
-      const r = await api({ accion: 'prov_pdf', tipo, id });
-      msg(m, '✔ ' + r.msg, true);
-      // lectura inmediata en el servidor; si falla la conexión, el disparador de respaldo la hace igual
-      try { const f = await api({ accion: 'prov_pdf', tipo, id, leer: 1 }); cargar(); return '✔ ' + f.msg; }
-      catch (y) { [60000, 120000].forEach(ms => setTimeout(cargar, ms)); return '✔ ' + r.msg; }
-    }
-    catch (x) { return /no válida|no disponible/i.test(x.message) ? '✔ PDF recibido: lo procesamos en la próxima hora y lo verá en «Últimos envíos».' : '✔ PDF recibido. ' + x.message; }
+      // 1) envío y recepción
+      let up, r;
+      try { up = await subirArchivo(tipo, file); r = await api({ accion: 'prov_pdf', tipo, id: up.id }); }
+      catch (x) { fin(p.e, '✖', x.message); p.l.t = 'No iniciada'; el.className = 'msg err'; return false; }
+      fin(p.e, '✔', 'Documento recibido'); pct = 50; barra(card, pct);
+      if (/ya procesado/i.test(r.msg)) { fin(p.l, '✔', 'Ya estaba leído'); return true; }
+      // 2) lectura con IA
+      p.l = { i: '⏳', t: 'Leyendo con IA… puede cerrar la página: el resultado queda en «Últimos envíos»', d: Date.now() }; pinta();
+      try { const f = await api({ accion: 'prov_pdf', tipo, id: up.id, leer: 1 }); fin(p.l, '✔', f.msg.replace(/^PDF leído con IA:\s*/, '')); }
+      catch (y) { fin(p.l, '⏳', 'En cola: lo verá en «Últimos envíos» en 1-2 min'); [60000, 120000].forEach(ms => setTimeout(cargar, ms)); }
+      barra(card, 100); cargar(); return true;
+    } finally { clearInterval(reloj); pinta(); }
   }
 
   // ---------- catálogo ----------
@@ -82,20 +95,22 @@
     const f = e.target.files[0]; if (!f) return; cat = { file: f }; msg('mCat', f.name, true); $('#catMap').hidden = true;
     try {
       if (!/\.pdf$/i.test(f.name)) { Object.assign(cat, await leerTabla(f)); mapear($('#catMap'), 'data-c', cat.head); vista($('#catPrev'), cat.head, cat.datos); $('#catMap').hidden = false; msg('mCat', cat.datos.length + ' filas leídas. Revise las columnas y envíe.', true); }
-      else msg('mCat', 'PDF listo: al enviarlo lo leemos con IA en segundo plano.', true);
+      else msg('mCat', 'PDF listo. Al enviarlo verá 2 pasos: 1) envío del documento · 2) lectura con IA.', true);
       $('#catEnv').disabled = false;
     } catch (x) { msg('mCat', x.message); }
   };
   $('#catEnv').onclick = async () => {
-    const b = $('#catEnv'), card = b.closest('.card'); b.disabled = true; barra(card, 10);
+    const b = $('#catEnv'), card = b.closest('.card'); b.disabled = true;
+    if (!cat.datos) { if (!await enviarPDF('catalogo', cat.file, 'mCat', card)) b.disabled = false; setTimeout(() => barra(card, null), 3000); return; }
+    barra(card, 10);
     try {
-      const up = await subirArchivo('catalogo', cat.file); barra(card, 40);
+      await subirArchivo('catalogo', cat.file); barra(card, 40);
       if (cat.datos) {
         const filas = filasDe($('#catMap'), 'data-c', cat.datos);
         if (!filas.length) throw new Error('La columna de modelo está vacía');
         const r = await api({ accion: 'prov_filas', tipo: 'catalogo', archivo: cat.file.name, filas, moneda: $('#moneda').value, igv: $('#igv').value === '1' });
         msg('mCat', '✔ ' + r.msg, true);
-      } else { msg('mCat', 'Enviando…', true); msg('mCat', await leerPDF('catalogo', up.id, 'mCat'), true); }
+      }
       barra(card, 100); cargar();
     } catch (x) { msg('mCat', x.message); b.disabled = false; } finally { setTimeout(() => barra(card, null), 1500); }
   };
@@ -126,14 +141,14 @@
   let stk = null;
   $('#stk').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    if (/\.pdf$/i.test(f.name)) { stk = { file: f, pdf: true }; $('#stkMap').hidden = true; $('#stkEnv').disabled = false; msg('mStk', 'PDF listo: al enviarlo lo leemos con IA en segundo plano.', true); return; }
+    if (/\.pdf$/i.test(f.name)) { stk = { file: f, pdf: true }; $('#stkMap').hidden = true; $('#stkEnv').disabled = false; msg('mStk', 'PDF listo. Al enviarlo verá 2 pasos: 1) envío del documento · 2) lectura con IA.', true); return; }
     try { stk = Object.assign({ file: f }, await leerTabla(f)); mapear($('#stkMap'), 'data-s', stk.head); vista($('#stkPrev'), stk.head, stk.datos); $('#stkMap').hidden = false; $('#stkEnv').disabled = false; msg('mStk', stk.datos.length + ' filas leídas', true); }
     catch (x) { msg('mStk', x.message); }
   };
   $('#stkEnv').onclick = async () => {
     const b = $('#stkEnv'); b.disabled = true;
     try {
-      if (stk.pdf) { const up = await subirArchivo('stock', stk.file); msg('mStk', 'Enviando…', true); msg('mStk', await leerPDF('stock', up.id, 'mStk'), true); cargar(); return; }
+      if (stk.pdf) { const card = b.closest('.card'); if (!await enviarPDF('stock', stk.file, 'mStk', card)) b.disabled = false; setTimeout(() => barra(card, null), 3000); return; }
       const filas = filasDe($('#stkMap'), 'data-s', stk.datos);
       subirArchivo('stock', stk.file).catch(() => { }); // copia del archivo en Drive
       const r = await api({ accion: 'prov_filas', tipo: 'stock', archivo: stk.file.name, filas });
