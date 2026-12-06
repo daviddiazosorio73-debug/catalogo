@@ -60,9 +60,12 @@ function leerPDFsProveedores() {
         while (it.hasNext()) {
           const f = it.next();
           if (lpLeido_(f.getId())) continue;
-          try { lpProcesar_(x, f, sub === 'Stock' ? 'stock' : ''); }
-          catch (e) { pvLog_(p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message); }
           lpMarcar_(f.getId());
+          try { lpProcesar_(x, f, sub === 'Stock' ? 'stock' : ''); }
+          catch (e) {
+            pvLog_(p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
+            if (/saturado/.test(e.message)) releerPDF(f.getId());   // se reintenta la próxima hora
+          }
         }
       });
     });
@@ -106,7 +109,11 @@ function lpPortal_(x, d) {
   if (lpLeido_(f.getId())) return { ok: true, msg: 'Ya procesado' };
   lpMarcar_(f.getId());
   try { const r = lpProcesar_(x, f, d.tipo === 'stock' ? 'stock' : ''); return r && r.ok ? { ok: true, msg: 'PDF leído con IA: ' + r.msg } : r; }
-  catch (e) { pvLog_(x.p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message); return { ok: false, error: 'No pudimos leer el PDF (' + e.message.slice(0, 80) + '). Lo revisamos nosotros.' }; }
+  catch (e) {
+    pvLog_(x.p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
+    if (/saturado/.test(e.message)) { releerPDF(f.getId()); return { ok: true, msg: 'PDF recibido. El lector IA está ocupado: lo procesamos en la próxima hora.' }; }
+    return { ok: false, error: 'No pudimos leer el PDF (' + e.message.slice(0, 80) + '). Lo revisamos nosotros.' };
+  }
 }
 
 /** Llama a Gemini con el PDF y devuelve {tipo, moneda, igv, nota, filas:[...]}. */
@@ -139,10 +146,22 @@ function lpLeer_(blob, p, tipo) {
       }
     }
   };
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent';
-  const resp = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() },
-    payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) throw new Error('Gemini ' + resp.getResponseCode() + ': ' + resp.getContentText().slice(0, 200));
+  // Gemini saturado (429/500/503): reintenta y cambia de modelo antes de rendirse
+  const modelos = [modelo, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter((m, i, a) => a.indexOf(m) === i);
+  let resp, err = '';
+  for (const m of modelos) {
+    for (let k = 0; k < 2; k++) {
+      resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent',
+        { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+      const code = resp.getResponseCode();
+      if (code === 200) break;
+      err = 'Gemini ' + code + ' (' + m + '): ' + resp.getContentText().slice(0, 160);
+      if ([429, 500, 503].indexOf(code) < 0) throw new Error(err);
+      Utilities.sleep(k ? 15000 : 5000);
+    }
+    if (resp.getResponseCode() === 200) break;
+  }
+  if (resp.getResponseCode() !== 200) throw new Error(err + ' · Gemini está saturado: se reintenta en la próxima hora.');
   const j = JSON.parse(resp.getContentText()), c = (j.candidates || [])[0] || {};
   if (c.finishReason === 'MAX_TOKENS') throw new Error('PDF demasiado largo para una sola lectura: divídelo en partes');
   const txt = ((c.content || {}).parts || []).map(q => q.text || '').join('');
