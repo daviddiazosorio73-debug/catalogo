@@ -14,7 +14,8 @@
  *       stock    → «Stock» (reemplaza solo el stock de ese proveedor)
  *     y deja constancia en «Cargas proveedores». Si la IA no saca filas, NO borra nada.
  *
- * Portal: al subir un PDF de catálogo o stock se lee al instante (accion «prov_pdf» en Portal_Proveedores.gs).
+ * Portal: al subir un PDF de catálogo o stock, el proveedor recibe «Recibido» al instante y se lee en segundo plano
+ *   (accion «prov_pdf» → cola → procesarColaPDF, ~1 min); el resultado sale en «Últimos envíos».
  *
  * Instalación única: ejecutar `instalarLectorPDF` (pide permiso de Gmail y Drive). Los PDF y correos que ya existen
  * quedan como «ya leídos»: desde ahí solo se procesa lo nuevo.
@@ -100,20 +101,46 @@ function lpProcesar_(x, f, tipo) {
   return res;
 }
 
-/** Portal: el proveedor sube un PDF (catálogo o stock) y se lee al instante. Llamado desde portalProveedores_ (accion prov_pdf). */
+/** Portal: el proveedor sube un PDF (catálogo o stock). Responde al instante y lo lee en segundo plano
+ *  (procesarColaPDF, ~1 min); el resultado aparece en «Últimos envíos» del portal. accion prov_pdf. */
 function lpPortal_(x, d) {
-  if (!lpClave_()) return { ok: false, error: 'Lectura automática no disponible: lo procesamos en la próxima hora.' };
   let f; try { f = DriveApp.getFileById(String(d.id || '')); } catch (e) { return { ok: false, error: 'Archivo no encontrado' }; }
-  const sub = d.tipo === 'stock' ? 'Stock' : 'Catálogo';
+  const tipo = d.tipo === 'stock' ? 'stock' : 'catalogo', sub = tipo === 'stock' ? 'Stock' : 'Catálogo';
   const par = f.getParents(); if (!par.hasNext() || par.next().getId() !== pvCarpeta_(x.p, sub).getId()) return { ok: false, error: 'Archivo no válido' };
   if (lpLeido_(f.getId())) return { ok: true, msg: 'Ya procesado' };
-  lpMarcar_(f.getId());
-  try { const r = lpProcesar_(x, f, d.tipo === 'stock' ? 'stock' : ''); return r && r.ok ? { ok: true, msg: 'PDF leído con IA: ' + r.msg } : r; }
-  catch (e) {
-    pvLog_(x.p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
-    if (/saturado/.test(e.message)) { releerPDF(f.getId()); return { ok: true, msg: 'PDF recibido. El lector IA está ocupado: lo procesamos en la próxima hora.' }; }
-    return { ok: false, error: 'No pudimos leer el PDF (' + e.message.slice(0, 80) + '). Lo revisamos nosotros.' };
-  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('lpq_' + f.getId(), JSON.stringify({ id: x.p.ID, tipo: tipo }));
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'procesarColaPDF'))
+    ScriptApp.newTrigger('procesarColaPDF').timeBased().after(1000).create();
+  pvLog_(x.p, 'PDF en cola', f.getUrl(), '', 'Se lee con IA en 1-2 minutos');
+  return { ok: true, msg: 'PDF recibido. Lo leemos con IA en 1-2 minutos: verá el resultado en «Últimos envíos».' };
+}
+
+/** Disparador de un solo uso: lee los PDF en cola del portal. */
+function procesarColaPDF() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'procesarColaPDF').forEach(t => ScriptApp.deleteTrigger(t));
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) { ScriptApp.newTrigger('procesarColaPDF').timeBased().after(60000).create(); return; }
+  const props = PropertiesService.getScriptProperties(), t0 = Date.now();
+  try {
+    const cola = Object.keys(props.getProperties()).filter(k => k.indexOf('lpq_') === 0);
+    if (!cola.length) return;
+    const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
+    for (const k of cola) {
+      if (Date.now() - t0 > 240000) { ScriptApp.newTrigger('procesarColaPDF').timeBased().after(1000).create(); break; } // quedan más
+      const q = JSON.parse(props.getProperty(k) || '{}'), fid = k.slice(4);
+      props.deleteProperty(k);
+      const p = t.filas.find(r => r.ID === q.id); if (!p || lpLeido_(fid)) continue;
+      let f; try { f = DriveApp.getFileById(fid); } catch (e) { continue; }
+      lpMarcar_(fid);
+      try {
+        const r = lpProcesar_({ sh: sh, h: t.h, p: p }, f, q.tipo === 'stock' ? 'stock' : '');
+        if (r && !r.ok) pvLog_(p, 'Lector PDF', f.getUrl(), 0, r.error);
+      } catch (e) {
+        pvLog_(p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message);
+        if (/saturado/.test(e.message)) releerPDF(fid);           // la lectura horaria lo reintenta
+      }
+    }
+  } finally { lock.releaseLock(); }
 }
 
 /** Llama a Gemini con el PDF y devuelve {tipo, moneda, igv, nota, filas:[...]}. */
