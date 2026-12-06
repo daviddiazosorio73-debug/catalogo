@@ -1,0 +1,154 @@
+/**
+ * Tecno Log IA · Lector de catálogos y stock en PDF con IA (Gemini)
+ *
+ * Va como archivo NUEVO en el proyecto Apps Script «API Catálogo» (usa BASE_MAESTRA, ZONA, GEMINI_API_KEY,
+ * pvHoja_, pvLeer_, pvSet_, pvLog_, pvCarpeta_ y pvFilas_ de los otros archivos).
+ *
+ * Qué hace (cada hora, 7 a. m. – 8 p. m.):
+ *  1. Correo: busca en Gmail los PDF que envió cada proveedor (su «Correo (CONFIDENCIAL)» de «Vendemos por ti»)
+ *     en los últimos 14 días y los guarda en su carpeta de Drive. Marca el correo con la etiqueta «TLI-leido».
+ *  2. Drive: lee los PDF nuevos de las carpetas «Catálogo» y «Stock» de cada proveedor
+ *     (los que sube el portal, los del correo o los que arrastras tú a mano).
+ *  3. Gemini extrae las filas y las escribe con la misma lógica del portal:
+ *       catálogo → «Catálogo proveedores» (Por revisar / En catálogo / Aprobado)
+ *       stock    → «Stock» (reemplaza solo el stock de ese proveedor)
+ *     y deja constancia en «Cargas proveedores». Si la IA no saca filas, NO borra nada.
+ *
+ * Instalación única: ejecutar `instalarLectorPDF` (pide permiso de Gmail y Drive). Los PDF y correos que ya existen
+ * quedan como «ya leídos»: desde ahí solo se procesa lo nuevo.
+ * Prueba sin escribir nada: poner un ID de PDF en PRUEBA_PDF_ID y ejecutar `probarLectorPDF` → ver registro.
+ */
+const LP_ETIQUETA = 'TLI-leido';
+const LP_MAX_MB = 18;                       // límite de envío directo a Gemini (~20 MB)
+const PRUEBA_PDF_ID = '';                   // ← ID de un PDF de Drive para probar (opcional)
+
+function instalarLectorPDF() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'leerPDFsProveedores').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('leerPDFsProveedores').timeBased().everyHours(1).create();
+  if (!GmailApp.getUserLabelByName(LP_ETIQUETA)) GmailApp.createLabel(LP_ETIQUETA);
+  const n = lpLineaBase_();
+  Logger.log('Listo: lector de PDF cada hora. ' + n + ' PDF anteriores marcados como ya leídos (no se reprocesan). IA: ' + (lpClave_() ? 'con clave' : 'falta GEMINI_API_KEY'));
+}
+
+/** Al instalar: lo que ya existe (PDF en carpetas y correos) se marca como leído, para no pisar datos actuales con archivos viejos. */
+function lpLineaBase_() {
+  const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh), etq = GmailApp.getUserLabelByName(LP_ETIQUETA);
+  let n = 0;
+  t.filas.filter(p => p.ID && p.Proveedor && p.Carpeta).forEach(p => {
+    ['Catálogo', 'Stock'].forEach(sub => { const it = pvCarpeta_(p, sub).getFilesByType(MimeType.PDF); while (it.hasNext()) { lpMarcar_(it.next().getId()); n++; } });
+    const correo = String(p['Correo (CONFIDENCIAL)'] || '').trim();
+    if (/@/.test(correo)) GmailApp.search('from:(' + correo + ') has:attachment filename:pdf -label:' + LP_ETIQUETA, 0, 100).forEach(h => h.addLabel(etq));
+  });
+  return n;
+}
+
+/** Disparador horario. */
+function leerPDFsProveedores() {
+  const h = Number(Utilities.formatDate(new Date(), ZONA, 'H'));
+  if (h < 7 || h > 20) return;
+  if (!lpClave_()) { Logger.log('Falta GEMINI_API_KEY'); return; }
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return;
+  try {
+    const sh = pvHoja_('Vendemos por ti', PV_COLS), t = pvLeer_(sh);
+    t.filas.filter(p => p.ID && p.Proveedor && /^(invitado|activo)$/i.test(String(p.Estado).trim())).forEach(p => {
+      const x = { sh: sh, h: t.h, p: p };
+      try { lpCorreo_(x); } catch (e) { pvLog_(p, 'Lector PDF', '', '', 'Error correo: ' + e.message); }
+      ['Catálogo', 'Stock'].forEach(sub => {
+        const it = pvCarpeta_(p, sub).getFilesByType(MimeType.PDF);
+        while (it.hasNext()) {
+          const f = it.next();
+          if (lpLeido_(f.getId())) continue;
+          try { lpProcesar_(x, f, sub === 'Stock' ? 'stock' : ''); }
+          catch (e) { pvLog_(p, 'Lector PDF', f.getUrl(), '', 'Error: ' + e.message); }
+          lpMarcar_(f.getId());
+        }
+      });
+    });
+  } finally { lock.releaseLock(); }
+}
+
+/** PDF adjuntos del correo del proveedor → su carpeta (Catálogo o Stock según el nombre; la IA confirma). */
+function lpCorreo_(x) {
+  const correo = String(x.p['Correo (CONFIDENCIAL)'] || '').trim();
+  if (!/@/.test(correo)) return;
+  const etq = GmailApp.getUserLabelByName(LP_ETIQUETA) || GmailApp.createLabel(LP_ETIQUETA);
+  const hilos = GmailApp.search('from:(' + correo + ') has:attachment filename:pdf newer_than:14d -label:' + LP_ETIQUETA, 0, 20);
+  hilos.forEach(hi => {
+    hi.getMessages().forEach(m => m.getAttachments().forEach(a => {
+      if (!/pdf$/i.test(a.getName()) && a.getContentType() !== 'application/pdf') return;
+      const sub = /stock|inventario|existencia|disponib/i.test(a.getName() + ' ' + m.getSubject()) ? 'Stock' : 'Catálogo';
+      const f = pvCarpeta_(x.p, sub).createFile(a.copyBlob().setName(Utilities.formatDate(m.getDate(), ZONA, 'yyyyMMdd') + ' ' + a.getName()));
+      pvLog_(x.p, 'Correo → ' + sub, f.getUrl(), '', a.getName());
+    }));
+    hi.addLabel(etq);
+  });
+}
+
+/** Lee un PDF con Gemini y lo escribe con pvFilas_. tipo '' = lo decide la IA. */
+function lpProcesar_(x, f, tipo) {
+  const r = lpLeer_(f.getBlob(), x.p, tipo);
+  const filas = r.filas || [];
+  if (!filas.length) { pvLog_(x.p, 'Lector PDF', f.getUrl(), 0, 'La IA no encontró filas: no se cambió nada'); return; }
+  const d = { tipo: r.tipo === 'stock' ? 'stock' : 'catalogo', filas: filas, moneda: r.moneda || 'PEN', igv: r.igv !== false, archivo: 'PDF · ' + f.getName() };
+  const res = pvFilas_(x, d);
+  pvLog_(x.p, 'Lector PDF', f.getUrl(), filas.length, (res.ok ? res.msg : 'Error: ' + res.error) + (r.nota ? ' · ' + r.nota : ''));
+}
+
+/** Llama a Gemini con el PDF y devuelve {tipo, moneda, igv, nota, filas:[...]}. */
+function lpLeer_(blob, p, tipo) {
+  if (blob.getBytes().length > LP_MAX_MB * 1048576) throw new Error('PDF de más de ' + LP_MAX_MB + ' MB');
+  const cfg = (() => { try { return config_(); } catch (e) { return {}; } })();
+  const modelo = cfg.modelo || 'gemini-flash-latest';
+  const prompt = 'Eres un extractor de datos para Tecno Log IA (Perú). El PDF es del proveedor «' + p.Proveedor + '»' +
+    (p.Marcas ? ' (marcas: ' + p.Marcas + ')' : '') + '.\n' +
+    (tipo === 'stock' ? 'Es un reporte de STOCK.\n' : 'Decide si es un CATÁLOGO/lista de precios ("catalogo") o un reporte de STOCK ("stock").\n') +
+    'Reglas:\n- Extrae TODAS las filas de producto, sin omitir ninguna y sin inventar.\n' +
+    '- modelo: código o modelo tal como aparece (ej. PB-120). Si no hay código, usa el nombre corto del producto.\n' +
+    '- precio: solo el número del precio para el distribuidor/mayorista (sin símbolo). Si hay varios precios, el de distribuidor; si no está claro, el primero y explícalo en "nota".\n' +
+    '- stock/disp: unidades disponibles como número; vacío si no figura.\n' +
+    '- moneda: "USD" o "PEN" según el documento. igv: true si los precios incluyen IGV, false si dicen "+IGV" o "sin IGV".\n' +
+    '- Campos que no figuran: cadena vacía. No calcules ni conviertas nada.';
+  const cuerpo = {
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: Utilities.base64Encode(blob.getBytes()) } }, { text: prompt }] }],
+    generationConfig: {
+      temperature: 0, maxOutputTokens: 65536, responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT', required: ['tipo', 'filas'],
+        properties: {
+          tipo: { type: 'STRING', enum: ['catalogo', 'stock'] }, moneda: { type: 'STRING', enum: ['PEN', 'USD'] },
+          igv: { type: 'BOOLEAN' }, nota: { type: 'STRING' },
+          filas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['modelo'], properties: {
+            modelo: { type: 'STRING' }, descripcion: { type: 'STRING' }, marca: { type: 'STRING' }, categoria: { type: 'STRING' },
+            precio: { type: 'STRING' }, stock: { type: 'STRING' }, disp: { type: 'STRING' } } } }
+        }
+      }
+    }
+  };
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent';
+  const resp = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': lpClave_() },
+    payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw new Error('Gemini ' + resp.getResponseCode() + ': ' + resp.getContentText().slice(0, 200));
+  const j = JSON.parse(resp.getContentText()), c = (j.candidates || [])[0] || {};
+  if (c.finishReason === 'MAX_TOKENS') throw new Error('PDF demasiado largo para una sola lectura: divídelo en partes');
+  const txt = ((c.content || {}).parts || []).map(q => q.text || '').join('');
+  const r = JSON.parse(txt || '{}');
+  if (tipo === 'stock') r.tipo = 'stock';
+  (r.filas || []).forEach(f => { if (r.tipo === 'stock' && !f.disp) f.disp = f.stock; });
+  return r;
+}
+
+/** Prueba: lee PRUEBA_PDF_ID y muestra en el registro lo que escribiría. NO escribe en ninguna hoja. */
+function probarLectorPDF() {
+  if (!PRUEBA_PDF_ID) { Logger.log('Pon el ID de un PDF en PRUEBA_PDF_ID'); return; }
+  const f = DriveApp.getFileById(PRUEBA_PDF_ID);
+  const r = lpLeer_(f.getBlob(), { Proveedor: 'Prueba', Marcas: '' }, '');
+  Logger.log('Tipo: ' + r.tipo + ' · Moneda: ' + r.moneda + ' · IGV incluido: ' + r.igv + ' · Filas: ' + (r.filas || []).length + (r.nota ? ' · Nota: ' + r.nota : ''));
+  (r.filas || []).slice(0, 15).forEach(x => Logger.log(JSON.stringify(x)));
+}
+
+/** Volver a leer un PDF ya procesado (por ejemplo, tras corregirlo): ejecutar con su ID. */
+function releerPDF(fileId) { if (fileId) PropertiesService.getScriptProperties().deleteProperty('lp_' + fileId); }
+
+function lpClave_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'); }
+function lpLeido_(id) { return !!PropertiesService.getScriptProperties().getProperty('lp_' + id); }
+function lpMarcar_(id) { PropertiesService.getScriptProperties().setProperty('lp_' + id, pvAhora_()); }
