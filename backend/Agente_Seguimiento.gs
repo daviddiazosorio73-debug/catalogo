@@ -119,21 +119,27 @@ function agRedactar_() {
   agCorreo_(ss); log('correo enviado');
 }
 
-/** IA rápida para el agente: 1 intento por modelo (principal → lite), sin esperas. */
+/** IA rápida para el agente: por modelo (principal → lite) prueba thinkingLevel «minimal» y, si da 400, sin thinkingConfig. */
 function agGemini_(prompt) {
   const principal = String(cfgMap_(hoja_())['Modelo IA'] || 'gemini-flash-latest');
   let ultimo = '';
   for (const modelo of [principal, 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i)) {
-    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
-      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': clave_() }, muteHttpExceptions: true,
-      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } }) });
-    if (r.getResponseCode() === 200) {
-      const c = (JSON.parse(r.getContentText()).candidates || [])[0];
-      const t = c && c.content ? (c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') : '';
-      if (t) return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-      ultimo = 'sin respuesta';
-    } else ultimo = r.getResponseCode() + ': ' + r.getContentText().slice(0, 100);
+    for (const tc of [{ thinkingLevel: 'minimal' }, null]) {
+      const gc = { temperature: 0.4, maxOutputTokens: 2048, responseMimeType: 'application/json' };
+      if (tc) gc.thinkingConfig = tc;
+      const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': clave_() }, muteHttpExceptions: true,
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gc }) });
+      const code = r.getResponseCode();
+      if (code === 200) {
+        const c = (JSON.parse(r.getContentText()).candidates || [])[0];
+        const t = c && c.content ? (c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') : '';
+        if (t) return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+        ultimo = 'sin respuesta' + (c && c.finishReason ? ' (' + c.finishReason + ')' : ''); break;
+      }
+      ultimo = modelo + ' ' + code + ': ' + r.getContentText().slice(0, 100);
+      if (code !== 400) break; // 400 = opción no admitida → reintenta sin thinkingConfig
+    }
   }
   throw new Error(ultimo);
 }
