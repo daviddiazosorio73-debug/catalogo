@@ -111,6 +111,7 @@ function agRedactar_() {
       sh.getRange(x.f, 11).setValue('Fuera de la lista'); return false;
     });
     if (!lote.length) continue;
+    if (k) Utilities.sleep(15000); // ritmo: evita el límite de consultas por minuto
     const res = agGeminiLote_(lote.map(x => agPrompt_(datos[x.r[1]], repo[x.r[1]] || [])), log);
     lote.forEach((x, n) => {
       const o = res[n];
@@ -130,13 +131,18 @@ function agRedactar_() {
  */
 function agGeminiLote_(prompts, log) {
   const principal = String(cfgMap_(hoja_())['Modelo IA'] || 'gemini-flash-latest');
-  const pasos = [];
-  ['gemini-flash-lite-latest', principal].filter((m, i, a) => a.indexOf(m) === i)
-    .forEach(m => [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, { thinkingBudget: 128 }, null].forEach(tc => pasos.push([m, tc])));
+  // lite «minimal» responde en 1-2 s; ante 429 (límite por minuto) se espera 30 s y se repite lite (2 veces).
+  const LITE = 'gemini-flash-lite-latest', MIN = { thinkingLevel: 'minimal' };
+  const pasos = [[LITE, MIN], [LITE, MIN, 30000], [LITE, MIN, 30000]];
+  if (principal !== LITE) [MIN, { thinkingBudget: 0 }, null].forEach(tc => pasos.push([principal, tc]));
   const out = prompts.map(() => 'sin intento');
   let pend = prompts.map((_, i) => i);
-  for (const [modelo, tc] of pasos) {
+  for (const [modelo, tc, espera] of pasos) {
     if (!pend.length) break;
+    if (espera) {
+      if (!pend.some(i => /\b(429|503)\b/.test(String(out[i])))) continue; // solo se espera si fue límite o saturación
+      Utilities.sleep(espera);
+    }
     const t = Date.now();
     const reqs = pend.map(i => {
       const gc = { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json' };
