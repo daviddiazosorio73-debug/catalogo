@@ -20,6 +20,7 @@
  * «Modo de pedido» (columna nueva en «Vendemos por ti», se crea sola):
  *    «Correo» (Oster y por defecto) · «Correo + cálculo de puntos (Miyagui)» (queda en «Cálculo de puntos pendiente»
  *    hasta tener su Excel de puntos y su plantilla).
+ * Precios en la orden = los del PROVEEDOR (sin nuestro margen si su «Modo de precio» es «Margen %»).
  * Config (hoja «Config» del CRM, opcional): «Precios en la orden al proveedor» = Sí / No (por defecto Sí).
  *
  * Instalar: ejecuta instalarPedidos() UNA vez (no borra los disparadores del Motor ni del Agente).
@@ -114,9 +115,18 @@ function pfProveedores_() {
     out.push({
       id: String(g(r, 'ID')).trim(), nombre, correo: String(g(r, 'Correo (CONFIDENCIAL)')).trim(), modo,
       marcas: String(g(r, 'Marcas')).split(/[,;\/|\n]/).map(claveM_).filter(Boolean),
+      margen: pfMargen_(g(r, 'Modo de precio'), g(r, 'Margen %')),
     });
   });
   return out;
+}
+
+/** Margen % que Tecno Log IA suma al precio del proveedor (0 si «Margen incluido»), igual que ppPrecio_ de Publicar_Proveedores. */
+function pfMargen_(modo, margen) {
+  modo = String(modo || '').toLowerCase();
+  if (/incluido/.test(modo) || !/%|margen/.test(modo)) return 0;
+  const m = Number(String(margen).replace(',', '.').replace(/[^\d.]/g, ''));
+  return m > 0 ? m : 0;
 }
 
 function pfClientes_(ss) {
@@ -255,13 +265,21 @@ function pfEnviar_(sh, o) {
   if (!p) { pfNota_(sh, o, '⚠️ Proveedor no encontrado o inactivo en «Vendemos por ti».'); return false; }
   if (!/@/.test(p.correo)) { pfNota_(sh, o, '⚠️ Falta correo del proveedor en «Vendemos por ti»: se reintenta cada hora.'); return false; }
   const lineas = pfLineas_(o); if (!lineas.length) { pfNota_(sh, o, '⚠️ Sin líneas en «Pedidos» para esta orden.'); return false; }
+  // precio del PROVEEDOR (el que él nos entrega): se quita nuestro margen si su «Modo de precio» es «Margen %»
+  const red = n => Math.round(n * 100) / 100;
+  let totalProv = 0;
+  lineas.forEach(l => {
+    if (l.pu !== '' && !isNaN(Number(l.pu))) { l.pu = red(Number(l.pu) / (1 + p.margen / 100)); l.tot = red(l.pu * (Number(l.q) || 0)); totalProv += l.tot; }
+    else { l.pu = ''; l.tot = ''; }
+  });
+  totalProv = red(totalProv);
   let precios = true; try { precios = !/^no/i.test(String(cfgMap_(hoja_())['Precios en la orden al proveedor'] || 'Sí')); } catch (e) { /* */ }
   const td = 'style="border:1px solid #ccc;padding:4px 8px"';
   const tabla = '<table style="border-collapse:collapse"><tr><th ' + td + '>Código</th><th ' + td + '>Producto</th><th ' + td + '>Cantidad</th>' +
-    (precios ? '<th ' + td + '>Precio unit. con IGV</th><th ' + td + '>Subtotal con IGV</th>' : '') + '</tr>' +
+    (precios ? '<th ' + td + '>Su precio unit. con IGV</th><th ' + td + '>Subtotal con IGV</th>' : '') + '</tr>' +
     lineas.map(l => '<tr><td ' + td + '>' + l.cod + '</td><td ' + td + '>' + (l.prod || '') + '</td><td ' + td + '>' + l.q + '</td>' +
       (precios ? '<td ' + td + '>' + (l.pu === '' ? '' : 'S/ ' + l.pu) + '</td><td ' + td + '>' + (l.tot === '' ? '' : 'S/ ' + l.tot) + '</td>' : '') + '</tr>').join('') +
-    (precios ? '<tr><td ' + td + ' colspan="4"><b>Total con IGV</b></td><td ' + td + '><b>S/ ' + o['Total con IGV'] + '</b></td></tr>' : '') + '</table>';
+    (precios ? '<tr><td ' + td + ' colspan="4"><b>Total con IGV</b></td><td ' + td + '><b>S/ ' + totalProv + '</b></td></tr>' : '') + '</table>';
   const html = '<p>Estimados ' + p.nombre + ':</p><p>Les enviamos la orden <b>' + o['N° orden'] + '</b> (pedido ' + o['N° pedido'] + ') de Tecno Log IA. ' +
     'Por favor, <b>facturen y despachen directamente al cliente</b>:</p>' +
     '<p><b>Razón social:</b> ' + o['Razón social'] + '<br><b>RUC:</b> ' + (o['RUC'] || '—') + '<br><b>Dirección de entrega:</b> ' + (o['Dirección de entrega'] || '—') + '</p>' +
