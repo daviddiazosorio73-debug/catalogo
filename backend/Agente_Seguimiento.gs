@@ -22,7 +22,7 @@
 const AG_HOJA = 'Agente';
 const AG_REPO = 'Reposición';
 const AG_DIAS_HORIZONTE = 14; // reposición: compras previstas en los próximos 14 días
-const AG_LIMITE_MS = 270000;  // margen bajo el límite de 6 min de Apps Script
+const AG_LIMITE_MS = 150000;  // se detiene a los 150 s y continúa sola (límite Apps Script: 6 min)
 const AG_ENC = ['Fecha', 'ID cliente', 'Razón social', 'WhatsApp', 'Zona', 'Motivo', 'Puntaje', 'Mensaje IA (puedes editarlo)', 'Enviar', 'Enviado ✔', 'Estado', 'Nota'];
 const AG_ENC_REPO = ['Calculado', 'ID cliente', 'Razón social', 'Zona', 'Última compra', 'Ciclo (días)', 'Próxima compra', 'Días que faltan', 'Código', 'Producto', 'Cantidad habitual', 'Stock publicado', 'Alternativa con stock', 'Alerta'];
 
@@ -38,7 +38,9 @@ function instalarAgente() {
   ScriptApp.newTrigger('agenteDiario').timeBased().everyDays(1).atHour(7).nearMinute(40).inTimezone(ZONA).create();
   ScriptApp.newTrigger('agenteAlEditar').forSpreadsheet(ID_HOJA).onEdit().create();
   Logger.log('Agente instalado: lun-jue 7:40 a. m. · IA: ' + (clave_() ? 'con clave' : 'FALTA GEMINI_API_KEY'));
-  agenteDiario(true); // primera corrida de prueba (hoy)
+  calcularReposicion();
+  ScriptApp.newTrigger('agenteContinuar').timeBased().after(60000).create(); // primera corrida en ~1-2 min (fuera del editor)
+  Logger.log('Primera corrida programada: en 1-2 min revisa la hoja «Agente» y tu correo.');
 }
 
 function agHoja_(ss, nombre, enc) {
@@ -70,35 +72,67 @@ function agBorrarContinuar_() {
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'agenteContinuar') ScriptApp.deleteTrigger(t); });
 }
 
-/** Redacta los mensajes de la lista del día que aún no estén en «Agente». Si se acaba el tiempo, sigue en 1 min. */
+/**
+ * 1) Escribe de una vez la lista del día en «Agente» (estado «Redactando…»).
+ * 2) Redacta los mensajes pendientes; a los 150 s se detiene y continúa sola en 1 min (disparador).
+ * 3) Cuando ya no queda ninguno pendiente, envía el correo.
+ */
 function agRedactar_() {
   const t0 = Date.now(), ss = hoja_(), sh = agHoja_(ss, AG_HOJA, AG_ENC);
+  const log = m => Logger.log(Math.round((Date.now() - t0) / 1000) + ' s · ' + m);
   if (!clave_()) throw new Error('Falta GEMINI_API_KEY');
   const hoyK = fmt_(new Date(), 'yyyyMMdd');
-  const ya = new Set();
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => {
-    if (r[0] instanceof Date && fmt_(r[0], 'yyyyMMdd') === hoyK) ya.add(String(r[1]));
-  });
-  const cola = panelDatos().cola.filter(c => c.wa && !ya.has(String(c.id)));
+  const deHoy = () => sh.getLastRow() < 2 ? [] : sh.getRange(2, 1, sh.getLastRow() - 1, 12).getValues()
+    .map((r, i) => ({ r, f: i + 2 })).filter(x => x.r[0] instanceof Date && fmt_(x.r[0], 'yyyyMMdd') === hoyK);
+  const ya = new Set(deHoy().map(x => String(x.r[1])));
+  const cola = panelDatos().cola; log('lista del día: ' + cola.length);
+  const datos = {}; cola.forEach(c => { datos[c.id] = c; });
+  const nuevos = cola.filter(c => c.wa && !ya.has(String(c.id)));
+  if (nuevos.length) {
+    const f = sh.getLastRow() + 1, n = nuevos.length;
+    sh.getRange(f, 1, n, 12).setValues(nuevos.map(c => [new Date(), c.id, c.razon, agWa_(c.wa), c.zona, c.motivo, c.puntaje, '', '', false, 'Redactando…', '']));
+    sh.getRange(f, 9, n, 1).setFormulas(nuevos.map((c, k) => { const x = f + k; return ['=IF(H' + x + '="","",HYPERLINK("https://wa.me/"&D' + x + '&"?text="&ENCODEURL(H' + x + '),"📲 Enviar"))']; }));
+    sh.getRange(f, 10, n, 1).insertCheckboxes();
+    sh.getRange(f, 1, n, 1).setNumberFormat('dd/mm/yyyy hh:mm');
+    SpreadsheetApp.flush(); log('filas nuevas: ' + n);
+  }
   const repo = agRepoPorCliente_(ss);
+  const pend = deHoy().filter(x => x.r[10] === 'Redactando…');
   let hechos = 0;
-  for (const c of cola) {
+  for (const x of pend) {
     if (Date.now() - t0 > AG_LIMITE_MS) {
       ScriptApp.newTrigger('agenteContinuar').timeBased().after(60000).create();
-      return;
+      log('pausa: ' + (pend.length - hechos) + ' pendientes, sigue en 1 min'); return;
     }
-    let msg = '', nota = '';
-    try { msg = agMensajeIA_(c, repo[c.id] || []); }
-    catch (e) { nota = 'IA: ' + e.message; }
-    const f = sh.getLastRow() + 1;
-    sh.getRange(f, 1, 1, 12).setValues([[new Date(), c.id, c.razon, agWa_(c.wa), c.zona, c.motivo, c.puntaje, msg, '', false, msg ? 'Por aprobar' : 'Sin mensaje', nota]]);
-    sh.getRange(f, 9).setFormula('=IF(H' + f + '="","",HYPERLINK("https://wa.me/"&D' + f + '&"?text="&ENCODEURL(H' + f + '),"📲 Enviar"))');
-    sh.getRange(f, 10).insertCheckboxes();
-    sh.getRange(f, 1).setNumberFormat('dd/mm/yyyy hh:mm');
-    hechos++;
+    const c = datos[x.r[1]];
+    if (!c) { sh.getRange(x.f, 11, 1, 2).setValues([['Fuera de la lista', '']]); hechos++; continue; }
+    try {
+      const msg = agMensajeIA_(c, repo[c.id] || []);
+      sh.getRange(x.f, 8).setValue(msg); sh.getRange(x.f, 11).setValue(msg ? 'Por aprobar' : 'Sin mensaje');
+    } catch (e) { sh.getRange(x.f, 11, 1, 2).setValues([['Sin mensaje', 'IA: ' + String(e.message).slice(0, 150)]]); }
+    hechos++; log(c.id + ' listo');
   }
   SpreadsheetApp.flush();
-  agCorreo_(ss);
+  agCorreo_(ss); log('correo enviado');
+}
+
+/** IA rápida para el agente: 1 intento por modelo (principal → lite), sin esperas. */
+function agGemini_(prompt) {
+  const principal = String(cfgMap_(hoja_())['Modelo IA'] || 'gemini-flash-latest');
+  let ultimo = '';
+  for (const modelo of [principal, 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i)) {
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
+      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': clave_() }, muteHttpExceptions: true,
+      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } }) });
+    if (r.getResponseCode() === 200) {
+      const c = (JSON.parse(r.getContentText()).candidates || [])[0];
+      const t = c && c.content ? (c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') : '';
+      if (t) return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+      ultimo = 'sin respuesta';
+    } else ultimo = r.getResponseCode() + ': ' + r.getContentText().slice(0, 100);
+  }
+  throw new Error(ultimo);
 }
 
 /** 9 dígitos que empiezan en 9 → 51 + número (formato wa.me). */
@@ -121,7 +155,7 @@ function agMensajeIA_(c, habituales) {
     'Si es reintento (no contestó), sé breve y propone hablar por aquí. Menciona el catálogo digital ' + CATALOGO_URL + ' . ' +
     'Máx. 350 caracteres, cordial, en español de Perú, termina con una pregunta concreta y firma «David Díaz · Tecno Log IA».' +
     '\nResponde en JSON: {"whatsapp":"..."}';
-  return String(gemini_(prompt, true).whatsapp || '').trim().slice(0, 500);
+  return String(agGemini_(prompt).whatsapp || '').trim().slice(0, 500);
 }
 
 function agCorreo_(ss) {
