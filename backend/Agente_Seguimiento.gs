@@ -10,6 +10,7 @@
  *     (venden también directo y por otros canales; publicar en el marketplace es voluntario).
  *  2) Seguimiento: redacta con IA un WhatsApp personalizado para cada cliente de la lista del día
  *     (en recompra, ofrece sus productos habituales con stock). Resultado en la hoja «Agente».
+ *  2b) Mapa de demanda: productos más pedidos vs stock publicado; oportunidades de abastecimiento propio (viernes).
  *  3) Te envía un correo con los mensajes listos (botón «Enviar» = abre WhatsApp con el texto) y las recompras.
  * Tú apruebas: revisas/editas el texto, tocas «Enviar» y marcas «Enviado ✔». Al marcarlo, el contacto
  * queda registrado en «Llamadas» (canal WhatsApp) y la ficha del cliente se actualiza sola.
@@ -56,6 +57,7 @@ function agHoja_(ss, nombre, enc) {
 // =====================================================================
 function agenteDiario(forzar) {
   try { importarVentas(); } catch (e) { Logger.log('Ventas: ' + e.message); } // todos los días
+  try { mapaDemanda(); } catch (e) { Logger.log('Mapa: ' + e.message); }        // foto diaria; correo el viernes
   if (diaSemana_() > 4 && forzar !== true) return; // mensajes solo lun-jue
   agBorrarContinuar_();
   calcularReposicion();
@@ -289,4 +291,92 @@ function importarVentas() {
   }
   Logger.log('Ventas anotadas: ' + nuevas.length + ' línea(s)');
   return nuevas.length;
+}
+
+// =====================================================================
+//  Mapa de demanda + oportunidades de abastecimiento PROPIO (uso interno)
+// =====================================================================
+/**
+ * Hoja «Mapa de demanda» (CRM): productos más pedidos (90 días) vs stock publicado por TODOS los proveedores.
+ * Guarda una foto diaria del stock («Historial stock») para ver caídas. Si un producto con demanda se queda
+ * sin cobertura, sugiere una acción PROPIA: compra propia para venta directa, nuevo proveedor o productor directo.
+ * No se comunica a los proveedores. Tú decides; el agente no compra nada.
+ * Correo: viernes (revisión semanal).
+ */
+const AG_MAPA = 'Mapa de demanda', AG_HIST = 'Historial stock', AG_DIAS_DEM = 90;
+const AG_ENC_MAPA = ['Calculado', 'Código', 'Producto', 'Categoría', 'Marca', 'Vendido 90 d (unid.)', 'Cotizado 90 d', 'En carritos 90 d', 'Clientes',
+  'Zonas', 'Stock publicado', 'Proveedores con stock', 'Stock hace 7 d', 'Variación 7 d', 'Cobertura (meses)', 'Acción sugerida'];
+
+function mapaDemanda(forzarCorreo) {
+  const ss = hoja_(), b = base_(), DIA = 864e5, lim = Date.now() - AG_DIAS_DEM * DIA;
+  const d = {}; // clave → acumulado
+  const add = (cod, campo, q, id, zona) => {
+    cod = String(cod || '').replace(/^'/, '').trim(); if (!cod || !(q > 0)) return;
+    const k = claveM_(cod), x = d[k] = d[k] || { cod, v: 0, c: 0, w: 0, cli: new Set(), zon: new Set() };
+    x[campo] += q; if (id) x.cli.add(id); if (zona) x.zon.add(zona);
+  };
+  const items = (s, f) => String(s).split('|').forEach(t => { const m = t.match(/(.+?)\s*×\s*(\d+)/); if (m) f(m[1], +m[2]); });
+  const p = ss.getSheetByName('Pedidos');
+  if (p.getLastRow() > 1) p.getRange(2, 1, p.getLastRow() - 1, 14).getValues().forEach(r => {
+    const f = aFecha_(r[0]); if (!f || f < lim || /anul|cancel|prueba/i.test(String(r[10]))) return;
+    add(r[5] || r[6], 'v', Number(r[7]) || 1, r[2], r[4]);
+  });
+  try { const q = b.getSheetByName('Cotizaciones'); if (q.getLastRow() > 1) q.getRange(2, 1, q.getLastRow() - 1, 8).getValues().forEach(r => {
+    const f = aFecha_(r[0]); if (!f || f < lim || /ganad|vendid|aceptad/i.test(String(r[7]))) return; // las ganadas ya cuentan como venta
+    items(r[5], (c, n) => add(c, 'c', n, String(r[3]), ''));
+  }); } catch (e) { /* */ }
+  try { const c = b.getSheetByName('Carritos'); if (c && c.getLastRow() > 1) c.getRange(2, 1, c.getLastRow() - 1, 8).getValues().forEach(r => {
+    const f = aFecha_(r[0]); if (!f || f < lim || r[7] === 'Convertido') return;
+    items(r[5], (cc, n) => add(cc, 'w', n, String(r[2]), ''));
+  }); } catch (e) { /* */ }
+  // stock publicado por todos los proveedores: total y N° de proveedores con stock
+  const st = {}, sh = b.getSheetByName('Stock');
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(r => {
+    const k = claveM_(r[4] || r[3]); if (!k) return;
+    const x = st[k] = st[k] || { t: 0, prov: new Set() }; const n = Number(r[5]) || 0;
+    x.t += n; if (n > 0) x.prov.add(String(r[0]));
+  });
+  // foto diaria del stock (solo productos con demanda) y valor de hace 7 días
+  const hist = agHoja_(ss, AG_HIST, ['Fecha', 'Clave', 'Stock publicado', 'Proveedores con stock']);
+  const hoyK = fmt_(new Date(), 'yyyyMMdd'), hace7 = fmt_(new Date(Date.now() - 7 * DIA), 'yyyyMMdd');
+  const hv = hist.getLastRow() > 1 ? hist.getRange(2, 1, hist.getLastRow() - 1, 4).getValues() : [];
+  const ant = {}; let fotoHoy = false;
+  hv.forEach(r => { const f = r[0] instanceof Date ? fmt_(r[0], 'yyyyMMdd') : ''; if (f === hoyK) fotoHoy = true; if (f && f <= hace7) ant[r[1]] = r[2]; });
+  const claves = Object.keys(d);
+  if (!fotoHoy && claves.length) {
+    const quedan = hv.filter(r => r[0] instanceof Date && r[0].getTime() > Date.now() - 60 * DIA);
+    const nuevas = claves.map(k => [new Date(), k, st[k] ? st[k].t : 0, st[k] ? st[k].prov.size : 0]);
+    if (hv.length) hist.getRange(2, 1, hv.length, 4).clearContent();
+    const todo = quedan.concat(nuevas); hist.getRange(2, 1, todo.length, 4).setValues(todo);
+  }
+  let cat = []; try { cat = panelProductos(); } catch (e) { /* */ }
+  const pc = {}; cat.forEach(x => { pc[claveM_(x.c)] = x; });
+  const filas = claves.map(k => {
+    const x = d[k], s = st[k] || { t: 0, prov: new Set() }, info = pc[k] || {};
+    const mes = (x.v + 0.3 * x.c) / (AG_DIAS_DEM / 30); // demanda mensual estimada (ventas + 30 % de lo cotizado)
+    const cob = mes > 0 ? Math.round(s.t / mes * 10) / 10 : '';
+    const a7 = ant[k], vari = a7 > 0 ? Math.round((s.t - a7) / a7 * 100) + ' %' : '';
+    let acc = '🟢 Cubierto';
+    if (x.v > 0 && cob !== '' && cob < 1) {
+      acc = s.prov.size === 0 ? '🔴 Sin oferta: buscar nuevo proveedor o productor directo'
+        : s.prov.size === 1 ? '🟠 Un solo proveedor: buscar segundo proveedor o evaluar compra propia'
+        : '🟡 Oferta corta en varios proveedores: evaluar compra propia para venta directa';
+    } else if (!x.v && x.c + x.w > 0 && !s.t) acc = '🔵 Demanda sin oferta (cotizado/carrito): buscar proveedor';
+    if (a7 > 0 && (s.t - a7) / a7 <= -0.5 && acc.charAt(0) === '🟢') acc = '🟡 Stock cayó ≥50 % en 7 días: vigilar';
+    return [new Date(), x.cod, info.n || '', info.k || '', info.m || '', x.v, x.c, x.w, x.cli.size, [...x.zon].join(', '),
+      s.t, s.prov.size, a7 == null ? '' : a7, vari, cob, acc];
+  }).sort((a, b) => (b[5] + 0.3 * b[6] + 0.1 * b[7]) - (a[5] + 0.3 * a[6] + 0.1 * a[7]));
+  const m = agHoja_(ss, AG_MAPA, AG_ENC_MAPA);
+  if (m.getLastRow() > 1) m.getRange(2, 1, m.getLastRow() - 1, AG_ENC_MAPA.length).clearContent();
+  if (filas.length) m.getRange(2, 1, filas.length, AG_ENC_MAPA.length).setValues(filas);
+  if (diaSemana_() === 5 || forzarCorreo === true) {
+    const op = filas.filter(r => !/^🟢/.test(r[15]));
+    const html = '<div style="font-family:Arial;font-size:14px"><h2 style="color:#002172">Mapa de demanda · oportunidades propias</h2>' +
+      '<p>' + filas.length + ' producto(s) con demanda en ' + AG_DIAS_DEM + ' días · <b>' + op.length + '</b> con oportunidad.</p>' +
+      '<h3>Top 10 más pedidos</h3><ol>' + filas.slice(0, 10).map(r => '<li><b>' + r[1] + '</b> ' + r[2] + ' · vendido ' + r[5] + ' · cotizado ' + r[6] + ' · stock ' + r[10] + ' (' + r[11] + ' prov.)</li>').join('') + '</ol>' +
+      (op.length ? '<h3>Oportunidades</h3><ul>' + op.map(r => '<li><b>' + r[1] + '</b> ' + r[2] + ' · ' + r[15] + ' · cobertura ' + (r[14] === '' ? '—' : r[14] + ' meses') + '</li>').join('') + '</ul>' : '') +
+      '<p style="color:#666">Uso interno: no se comparte con proveedores. Detalle en la hoja «' + AG_MAPA + '».</p></div>';
+    MailApp.sendEmail({ to: correo_(), subject: 'Mapa de demanda · ' + op.length + ' oportunidad(es)', htmlBody: html, name: 'Tecno Log IA · Agente' });
+  }
+  return filas.length;
 }
