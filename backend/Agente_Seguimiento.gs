@@ -100,48 +100,75 @@ function agRedactar_() {
   const repo = agRepoPorCliente_(ss); log('recompras leídas');
   agOfertas_(); log('ofertas leídas');
   const pend = deHoy().filter(x => x.r[10] === 'Redactando…');
-  let hechos = 0;
-  for (const x of pend) {
+  const LOTE = 8;
+  for (let k = 0; k < pend.length; k += LOTE) {
     if (Date.now() - t0 > AG_LIMITE_MS) {
       ScriptApp.newTrigger('agenteContinuar').timeBased().after(60000).create();
-      log('pausa: ' + (pend.length - hechos) + ' pendientes, sigue en 1 min'); return;
+      log('pausa: ' + (pend.length - k) + ' pendientes, sigue en 1 min'); return;
     }
-    const c = datos[x.r[1]];
-    if (!c) { sh.getRange(x.f, 11, 1, 2).setValues([['Fuera de la lista', '']]); hechos++; continue; }
-    log(c.id + ' redactando…');
-    try {
-      const msg = agMensajeIA_(c, repo[c.id] || []);
-      sh.getRange(x.f, 8).setValue(msg); sh.getRange(x.f, 11).setValue(msg ? 'Por aprobar' : 'Sin mensaje');
-    } catch (e) { sh.getRange(x.f, 11, 1, 2).setValues([['Sin mensaje', 'IA: ' + String(e.message).slice(0, 150)]]); }
-    hechos++; log(c.id + ' listo');
+    const lote = pend.slice(k, k + LOTE).filter(x => {
+      if (datos[x.r[1]]) return true;
+      sh.getRange(x.f, 11).setValue('Fuera de la lista'); return false;
+    });
+    if (!lote.length) continue;
+    const res = agGeminiLote_(lote.map(x => agPrompt_(datos[x.r[1]], repo[x.r[1]] || [])), log);
+    lote.forEach((x, n) => {
+      const o = res[n];
+      const msg = o && typeof o === 'object' ? String(o.whatsapp || '').trim().slice(0, 500) : '';
+      sh.getRange(x.f, 8).setValue(msg);
+      sh.getRange(x.f, 11, 1, 2).setValues([[msg ? 'Por aprobar' : 'Sin mensaje', msg ? '' : 'IA: ' + String(o).slice(0, 150)]]);
+    });
+    SpreadsheetApp.flush(); log('lote ' + (k / LOTE + 1) + ': ' + lote.length + ' mensajes');
   }
   SpreadsheetApp.flush();
   agCorreo_(ss); log('correo enviado');
 }
 
-/** IA rápida para el agente: por modelo (principal → lite) prueba thinkingLevel «minimal» y, si da 400, sin thinkingConfig. */
-function agGemini_(prompt) {
+/**
+ * Varias consultas a la vez (UrlFetchApp.fetchAll). Intentos en orden: lite «minimal» → lite sin thinking →
+ * modelo de Config «minimal» → sin thinking. Solo reintenta las que fallaron. Devuelve objeto JSON o texto de error.
+ */
+function agGeminiLote_(prompts, log) {
   const principal = String(cfgMap_(hoja_())['Modelo IA'] || 'gemini-flash-latest');
-  let ultimo = '';
-  for (const modelo of [principal, 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i)) {
-    for (const tc of [{ thinkingLevel: 'minimal' }, null]) {
-      const gc = { temperature: 0.4, maxOutputTokens: 2048, responseMimeType: 'application/json' };
+  const pasos = [];
+  ['gemini-flash-lite-latest', principal].filter((m, i, a) => a.indexOf(m) === i)
+    .forEach(m => { pasos.push([m, { thinkingLevel: 'minimal' }]); pasos.push([m, null]); });
+  const out = prompts.map(() => 'sin intento');
+  let pend = prompts.map((_, i) => i);
+  for (const [modelo, tc] of pasos) {
+    if (!pend.length) break;
+    const t = Date.now();
+    const reqs = pend.map(i => {
+      const gc = { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json' };
       if (tc) gc.thinkingConfig = tc;
-      const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
+      return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
         method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': clave_() }, muteHttpExceptions: true,
-        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gc }) });
-      const code = r.getResponseCode();
-      if (code === 200) {
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompts[i] }] }], generationConfig: gc }) };
+    });
+    let resps;
+    try { resps = UrlFetchApp.fetchAll(reqs); } catch (e) { pend.forEach(i => { out[i] = e.message; }); continue; }
+    const quedan = [];
+    resps.forEach((r, n) => {
+      const i = pend[n], code = r.getResponseCode();
+      try {
+        if (code !== 200) throw new Error(modelo + ' ' + code + ': ' + r.getContentText().slice(0, 90));
         const c = (JSON.parse(r.getContentText()).candidates || [])[0];
-        const t = c && c.content ? (c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') : '';
-        if (t) return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-        ultimo = 'sin respuesta' + (c && c.finishReason ? ' (' + c.finishReason + ')' : ''); break;
-      }
-      ultimo = modelo + ' ' + code + ': ' + r.getContentText().slice(0, 100);
-      if (code !== 400) break; // 400 = opción no admitida → reintenta sin thinkingConfig
-    }
+        const tx = c && c.content ? (c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') : '';
+        if (!tx) throw new Error('sin respuesta' + (c && c.finishReason ? ' (' + c.finishReason + ')' : ''));
+        out[i] = JSON.parse(tx.slice(tx.indexOf('{'), tx.lastIndexOf('}') + 1));
+      } catch (e) { out[i] = e.message; quedan.push(i); }
+    });
+    if (log) log('IA ' + modelo + (tc ? ' minimal' : '') + ': ' + (pend.length - quedan.length) + '/' + pend.length + ' OK en ' + Math.round((Date.now() - t) / 1000) + ' s' + (quedan.length ? ' · ' + String(out[quedan[0]]).slice(0, 80) : ''));
+    pend = quedan;
   }
-  throw new Error(ultimo);
+  return out;
+}
+
+/** Una sola consulta (usa el lote). */
+function agGemini_(prompt) {
+  const o = agGeminiLote_([prompt], m => Logger.log(m))[0];
+  if (o && typeof o === 'object') return o;
+  throw new Error(String(o));
 }
 
 /** 9 dígitos que empiezan en 9 → 51 + número (formato wa.me). */
@@ -151,7 +178,9 @@ function agWa_(n) {
   return m ? '51' + m[1] : '';
 }
 
-function agMensajeIA_(c, habituales) {
+function agMensajeIA_(c, habituales) { return String(agGemini_(agPrompt_(c, habituales)).whatsapp || '').trim().slice(0, 500); }
+
+function agPrompt_(c, habituales) {
   const datos = {
     negocio: c.razon, contacto: c.contacto || '', zona: c.zona, etapa: c.etapa, motivo_de_hoy: c.motivo, intento: c.intento,
     lineas_de_interes: c.lineas, proxima_accion: c.accion, historial: c.historial, compras: c.pedidos, catalogo_web: c.web, recompra: c.recompra,
@@ -165,7 +194,7 @@ function agMensajeIA_(c, habituales) {
     'Si es reintento (no contestó), sé breve y propone hablar por aquí. Menciona el catálogo digital ' + CATALOGO_URL + ' . ' +
     'Máx. 350 caracteres, cordial, en español de Perú, termina con una pregunta concreta y firma «David Díaz · Tecno Log IA».' +
     '\nResponde en JSON: {"whatsapp":"..."}';
-  return String(agGemini_(prompt).whatsapp || '').trim().slice(0, 500);
+  return prompt;
 }
 
 function agCorreo_(ss) {
