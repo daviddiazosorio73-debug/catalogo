@@ -97,7 +97,8 @@ function agRedactar_() {
     sh.getRange(f, 1, n, 1).setNumberFormat('dd/mm/yyyy hh:mm');
     SpreadsheetApp.flush(); log('filas nuevas: ' + n);
   }
-  const repo = agRepoPorCliente_(ss);
+  const repo = agRepoPorCliente_(ss); log('recompras leídas');
+  agOfertas_(); log('ofertas leídas');
   const pend = deHoy().filter(x => x.r[10] === 'Redactando…');
   let hechos = 0;
   for (const x of pend) {
@@ -107,6 +108,7 @@ function agRedactar_() {
     }
     const c = datos[x.r[1]];
     if (!c) { sh.getRange(x.f, 11, 1, 2).setValues([['Fuera de la lista', '']]); hechos++; continue; }
+    log(c.id + ' redactando…');
     try {
       const msg = agMensajeIA_(c, repo[c.id] || []);
       sh.getRange(x.f, 8).setValue(msg); sh.getRange(x.f, 11).setValue(msg ? 'Por aprobar' : 'Sin mensaje');
@@ -152,7 +154,7 @@ function agMensajeIA_(c, habituales) {
   };
   const prompt = 'Eres el mejor asesor de ventas B2B del Perú. Escribes por WhatsApp a nombre de David Díaz, de Tecno Log IA ' +
     '(multimarca: Oster, cocina, frío, panadería, etc.), que vende SOLO a distribuidores y mayoristas. Datos del cliente:\n' + JSON.stringify(datos) +
-    '\nOFERTAS VIGENTES: ' + JSON.stringify(ofertas_()) +
+    '\nOFERTAS VIGENTES: ' + JSON.stringify(agOfertas_()) +
     '\nReglas: no inventes precios, compras, stock ni datos que no estén arriba. Si el motivo es recompra, ofrece primero sus productos habituales con stock y, si alguno no hay, su alternativa con stock; nunca ofrezcas algo sin stock. ' +
     'Si es reintento (no contestó), sé breve y propone hablar por aquí. Menciona el catálogo digital ' + CATALOGO_URL + ' . ' +
     'Máx. 350 caracteres, cordial, en español de Perú, termina con una pregunta concreta y firma «David Díaz · Tecno Log IA».' +
@@ -415,4 +417,32 @@ function mapaDemanda(forzarCorreo) {
     MailApp.sendEmail({ to: correo_(), subject: 'Mapa de demanda · ' + op.length + ' oportunidad(es)', htmlBody: html, name: 'Tecno Log IA · Agente' });
   }
   return filas.length;
+}
+
+/** Ofertas del catálogo (caché 1 h). Sin llamar a la web app: si la base maestra falla, sin ofertas. */
+function agOfertas_() {
+  const cache = CacheService.getScriptCache(), c = cache.get('ag_ofertas');
+  if (c) return JSON.parse(c);
+  let o = [];
+  try {
+    const sh = base_().getSheetByName('Productos');
+    const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(x => String(x).trim());
+    const i = n => h.findIndex(x => x.indexOf(n) === 0);
+    const iN = i('Producto'), iM = i('Marca'), iO = i('Oferta'), iE = i('Estado'), iP = i('PVP'), iD = i('Precio distribuidor');
+    if (iO >= 0) o = sh.getRange(2, 1, sh.getLastRow() - 1, h.length).getValues()
+      .filter(r => r[iO] && r[iE] !== 'Oculto' && r[iE] !== 'Agotado').slice(0, 25)
+      .map(r => r[iN] + ' (' + (r[iM] || '') + ', S/ ' + (iD >= 0 && Number(r[iD]) > 0 ? r[iD] + ' precio distribuidor' : r[iP]) + ', oferta ' + r[iO] + ')');
+  } catch (e) { Logger.log('ofertas: ' + e.message); }
+  cache.put('ag_ofertas', JSON.stringify(o), 3600);
+  return o;
+}
+
+/** Diagnóstico: mide cada paso con UN cliente (ejecutar desde el editor). */
+function probarAgente() {
+  const t = Date.now(), L = m => Logger.log(Math.round((Date.now() - t) / 1000) + ' s · ' + m);
+  const c = panelDatos().cola[0]; L('panelDatos OK · ' + (c ? c.id : 'sin cola'));
+  CacheService.getScriptCache().remove('ag_ofertas');
+  L('ofertas: ' + agOfertas_().length);
+  L('IA simple: ' + JSON.stringify(agGemini_('Responde en JSON: {"ok":"IA conectada"}')));
+  if (c) L('mensaje: ' + agMensajeIA_(c, []));
 }
