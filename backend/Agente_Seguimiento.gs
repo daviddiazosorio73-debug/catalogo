@@ -99,7 +99,7 @@ function agRedactar_() {
   }
   const repo = agRepoPorCliente_(ss); log('recompras leídas');
   agOfertas_(); log('ofertas leídas');
-  const pend = deHoy().filter(x => x.r[10] === 'Redactando…');
+  const pend = deHoy().filter(x => x.r[10] === 'Redactando…' || (x.r[10] === 'Sin mensaje' && /^IA:/.test(String(x.r[11]))));
   const LOTE = 8;
   for (let k = 0; k < pend.length; k += LOTE) {
     if (Date.now() - t0 > AG_LIMITE_MS) {
@@ -114,7 +114,7 @@ function agRedactar_() {
     const res = agGeminiLote_(lote.map(x => agPrompt_(datos[x.r[1]], repo[x.r[1]] || [])), log);
     lote.forEach((x, n) => {
       const o = res[n];
-      const msg = o && typeof o === 'object' ? String(o.whatsapp || '').trim().slice(0, 500) : '';
+      const msg = o && typeof o === 'object' ? agLimpiar_(o.whatsapp) : '';
       sh.getRange(x.f, 8).setValue(msg);
       sh.getRange(x.f, 11, 1, 2).setValues([[msg ? 'Por aprobar' : 'Sin mensaje', msg ? '' : 'IA: ' + String(o).slice(0, 150)]]);
     });
@@ -132,14 +132,14 @@ function agGeminiLote_(prompts, log) {
   const principal = String(cfgMap_(hoja_())['Modelo IA'] || 'gemini-flash-latest');
   const pasos = [];
   ['gemini-flash-lite-latest', principal].filter((m, i, a) => a.indexOf(m) === i)
-    .forEach(m => { pasos.push([m, { thinkingLevel: 'minimal' }]); pasos.push([m, null]); });
+    .forEach(m => [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, { thinkingBudget: 128 }, null].forEach(tc => pasos.push([m, tc])));
   const out = prompts.map(() => 'sin intento');
   let pend = prompts.map((_, i) => i);
   for (const [modelo, tc] of pasos) {
     if (!pend.length) break;
     const t = Date.now();
     const reqs = pend.map(i => {
-      const gc = { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json' };
+      const gc = { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json' };
       if (tc) gc.thinkingConfig = tc;
       return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
         method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': clave_() }, muteHttpExceptions: true,
@@ -158,7 +158,7 @@ function agGeminiLote_(prompts, log) {
         out[i] = JSON.parse(tx.slice(tx.indexOf('{'), tx.lastIndexOf('}') + 1));
       } catch (e) { out[i] = e.message; quedan.push(i); }
     });
-    if (log) log('IA ' + modelo + (tc ? ' minimal' : '') + ': ' + (pend.length - quedan.length) + '/' + pend.length + ' OK en ' + Math.round((Date.now() - t) / 1000) + ' s' + (quedan.length ? ' · ' + String(out[quedan[0]]).slice(0, 80) : ''));
+    if (log) log('IA ' + modelo + ' ' + (tc ? JSON.stringify(tc) : 'normal') + ': ' + (pend.length - quedan.length) + '/' + pend.length + ' OK en ' + Math.round((Date.now() - t) / 1000) + ' s' + (quedan.length ? ' · ' + String(out[quedan[0]]).slice(0, 80) : ''));
     pend = quedan;
   }
   return out;
@@ -178,7 +178,14 @@ function agWa_(n) {
   return m ? '51' + m[1] : '';
 }
 
-function agMensajeIA_(c, habituales) { return String(agGemini_(agPrompt_(c, habituales)).whatsapp || '').trim().slice(0, 500); }
+function agMensajeIA_(c, habituales) { return agLimpiar_(agGemini_(agPrompt_(c, habituales)).whatsapp); }
+
+/** Pone el enlace correcto del catálogo (la IA a veces lo escribe mal) y recorta. */
+function agLimpiar_(t) {
+  let m = String(t || '').trim().replace(/\{CATALOGO\}/g, CATALOGO_URL);
+  m = m.replace(/https?:\/\/\S*catalogo\/?/gi, CATALOGO_URL); // cualquier variante → la URL real
+  return m.slice(0, 500);
+}
 
 function agPrompt_(c, habituales) {
   const datos = {
@@ -191,7 +198,9 @@ function agPrompt_(c, habituales) {
     '(multimarca: Oster, cocina, frío, panadería, etc.), que vende SOLO a distribuidores y mayoristas. Datos del cliente:\n' + JSON.stringify(datos) +
     '\nOFERTAS VIGENTES: ' + JSON.stringify(agOfertas_()) +
     '\nReglas: no inventes precios, compras, stock ni datos que no estén arriba. Si el motivo es recompra, ofrece primero sus productos habituales con stock y, si alguno no hay, su alternativa con stock; nunca ofrezcas algo sin stock. ' +
-    'Si es reintento (no contestó), sé breve y propone hablar por aquí. Menciona el catálogo digital ' + CATALOGO_URL + ' . ' +
+    'Si es reintento (no contestó), sé breve y propone hablar por aquí. Para el enlace del catálogo escribe exactamente {CATALOGO} (yo lo reemplazo). ' +
+    'No afirmes nada que no esté en los datos: no digas que alguien te dio el número, no inventes rubros, conversaciones ni números equivocados; ' +
+    'si el motivo es «Agendada: …», úsalo tal cual. ' +
     'Máx. 350 caracteres, cordial, en español de Perú, termina con una pregunta concreta y firma «David Díaz · Tecno Log IA».' +
     '\nResponde en JSON: {"whatsapp":"..."}';
   return prompt;
