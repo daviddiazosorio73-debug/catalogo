@@ -3,11 +3,14 @@
  * Archivo NUEVO: usa funciones de Motor_de_Ventas.gs (panelDatos, panelRegistrar, gemini_, stockMapa_…).
  *
  * Qué hace solo (lun-jue, 7:40 a. m., después de armar la lista del día):
- *  1) Reposición: con la hoja «Pedidos» calcula cuándo recompra cada cliente, qué productos y cuántos,
- *     y si hay stock del proveedor. Resultado en la hoja «Reposición».
+ *  0) Ventas: anota sola en «Pedidos» las órdenes del catálogo web y las cotizaciones ganadas (todos los días).
+ *  1) Recompra de NUESTROS clientes: con «Pedidos» calcula cuándo recompra cada cliente, qué y cuánto, y si
+ *     está disponible en el stock publicado; si no, propone una alternativa con stock. Hoja «Reposición».
+ *     Uso solo interno de venta: no se envía a proveedores ni influye en sus decisiones de stock
+ *     (venden también directo y por otros canales; publicar en el marketplace es voluntario).
  *  2) Seguimiento: redacta con IA un WhatsApp personalizado para cada cliente de la lista del día
  *     (en recompra, ofrece sus productos habituales con stock). Resultado en la hoja «Agente».
- *  3) Te envía un correo con los mensajes listos (botón «Enviar» = abre WhatsApp con el texto).
+ *  3) Te envía un correo con los mensajes listos (botón «Enviar» = abre WhatsApp con el texto) y las recompras.
  * Tú apruebas: revisas/editas el texto, tocas «Enviar» y marcas «Enviado ✔». Al marcarlo, el contacto
  * queda registrado en «Llamadas» (canal WhatsApp) y la ficha del cliente se actualiza sola.
  *
@@ -20,7 +23,7 @@ const AG_REPO = 'Reposición';
 const AG_DIAS_HORIZONTE = 14; // reposición: compras previstas en los próximos 14 días
 const AG_LIMITE_MS = 270000;  // margen bajo el límite de 6 min de Apps Script
 const AG_ENC = ['Fecha', 'ID cliente', 'Razón social', 'WhatsApp', 'Zona', 'Motivo', 'Puntaje', 'Mensaje IA (puedes editarlo)', 'Enviar', 'Enviado ✔', 'Estado', 'Nota'];
-const AG_ENC_REPO = ['Calculado', 'ID cliente', 'Razón social', 'Zona', 'Última compra', 'Ciclo (días)', 'Próxima compra', 'Días que faltan', 'Código', 'Producto', 'Cantidad habitual', 'Stock disponible', 'Proveedor', 'Alerta'];
+const AG_ENC_REPO = ['Calculado', 'ID cliente', 'Razón social', 'Zona', 'Última compra', 'Ciclo (días)', 'Próxima compra', 'Días que faltan', 'Código', 'Producto', 'Cantidad habitual', 'Stock publicado', 'Alternativa con stock', 'Alerta'];
 
 // =====================================================================
 //  Instalación
@@ -52,7 +55,8 @@ function agHoja_(ss, nombre, enc) {
 //  Corrida diaria
 // =====================================================================
 function agenteDiario(forzar) {
-  if (diaSemana_() > 4 && forzar !== true) return; // solo lun-jue
+  try { importarVentas(); } catch (e) { Logger.log('Ventas: ' + e.message); } // todos los días
+  if (diaSemana_() > 4 && forzar !== true) return; // mensajes solo lun-jue
   agBorrarContinuar_();
   calcularReposicion();
   agRedactar_();
@@ -105,12 +109,13 @@ function agMensajeIA_(c, habituales) {
   const datos = {
     negocio: c.razon, contacto: c.contacto || '', zona: c.zona, etapa: c.etapa, motivo_de_hoy: c.motivo, intento: c.intento,
     lineas_de_interes: c.lineas, proxima_accion: c.accion, historial: c.historial, compras: c.pedidos, catalogo_web: c.web, recompra: c.recompra,
-    productos_que_suele_comprar: habituales.map(h => ({ producto: h.producto || h.codigo, cantidad_habitual: h.cant, hay_stock: h.disp >= h.cant })),
+    productos_que_suele_comprar_con_stock: habituales.filter(h => h.disp >= h.cant).map(h => ({ producto: h.producto || h.codigo, cantidad_habitual: h.cant })),
+    alternativas_con_stock: habituales.filter(h => h.disp < h.cant && h.alt).map(h => h.alt),
   };
   const prompt = 'Eres el mejor asesor de ventas B2B del Perú. Escribes por WhatsApp a nombre de David Díaz, de Tecno Log IA ' +
     '(multimarca: Oster, cocina, frío, panadería, etc.), que vende SOLO a distribuidores y mayoristas. Datos del cliente:\n' + JSON.stringify(datos) +
     '\nOFERTAS VIGENTES: ' + JSON.stringify(ofertas_()) +
-    '\nReglas: no inventes precios, compras, stock ni datos que no estén arriba. Si el motivo es recompra, ofrece primero sus productos habituales que tienen stock. ' +
+    '\nReglas: no inventes precios, compras, stock ni datos que no estén arriba. Si el motivo es recompra, ofrece primero sus productos habituales con stock y, si alguno no hay, su alternativa con stock; nunca ofrezcas algo sin stock. ' +
     'Si es reintento (no contestó), sé breve y propone hablar por aquí. Menciona el catálogo digital ' + CATALOGO_URL + ' . ' +
     'Máx. 350 caracteres, cordial, en español de Perú, termina con una pregunta concreta y firma «David Díaz · Tecno Log IA».' +
     '\nResponde en JSON: {"whatsapp":"..."}';
@@ -171,6 +176,14 @@ function calcularReposicion() {
     q.veces++; q.cant += Number(r[7]) || 1;
   });
   let st = {}; try { st = stockMapa_(); } catch (e) { /* sin acceso a Stock */ }
+  // alternativas: misma categoría del catálogo, con stock publicado
+  let cat = []; try { cat = panelProductos(); } catch (e) { /* */ }
+  const porCod = {}; cat.forEach(x => { porCod[claveM_(x.c)] = x; });
+  const alt = (cod, cant) => {
+    const b = porCod[claveM_(cod)]; if (!b || !b.k) return '';
+    const o = cat.filter(x => x.k === b.k && x.c !== b.c && x.s != null && x.s >= cant).slice(0, 2);
+    return o.map(x => x.c + ' ' + x.n).join(' / ');
+  };
   const hoy = hoyCero_().getTime(), DIA = 864e5, ahora = new Date(), filas = [];
   Object.keys(porCli).forEach(id => {
     const x = porCli[id], u = [...new Set(x.fechas)].sort((a, b) => a - b);
@@ -182,11 +195,12 @@ function calcularReposicion() {
     Object.values(x.prods).forEach(q => {
       const cant = Math.max(1, Math.round(q.cant / q.veces));
       const s = st[claveM_(q.codigo)];
-      const disp = s ? s.disp : '';
+      const disp = s ? s.disp : '', hay = s && disp >= cant;
+      const a = hay ? '' : alt(q.codigo, cant);
       let alerta = faltan < 0 ? '🔴 Recompra vencida' : faltan <= AG_DIAS_HORIZONTE ? '🟡 Recompra en ' + faltan + ' días' : '🟢 Al día';
-      if (faltan <= AG_DIAS_HORIZONTE) alerta += !s ? ' · ⚠️ sin dato de stock' : disp >= cant ? ' · ✅ hay stock' : ' · ❌ falta stock (pedir al proveedor)';
+      if (faltan <= AG_DIAS_HORIZONTE) alerta += hay ? ' · ✅ ofrecer' : a ? ' · 🔁 ofrecer alternativa' : ' · ⏸ sin stock publicado: no ofrecer aún';
       filas.push([ahora, id, ic.razon || '', ic.zona || '', new Date(ult), ciclo + (u.length < 2 ? ' (estimado)' : ''), new Date(prox), faltan,
-        q.codigo, q.producto, cant, disp, s ? s.prov : '', alerta]);
+        q.codigo, q.producto, cant, disp, a, alerta]);
     });
   });
   filas.sort((a, b) => a[7] - b[7]);
@@ -205,24 +219,74 @@ function agRepoPorCliente_(ss) {
   if (!sh || sh.getLastRow() < 2) return m;
   sh.getRange(2, 1, sh.getLastRow() - 1, AG_ENC_REPO.length).getValues().forEach(r => {
     if (!r[1] || Number(r[7]) > AG_DIAS_HORIZONTE) return;
-    (m[r[1]] = m[r[1]] || []).push({ codigo: r[8], producto: r[9], cant: Number(r[10]) || 1, disp: Number(r[11]) || 0 });
+    (m[r[1]] = m[r[1]] || []).push({ codigo: r[8], producto: r[9], cant: Number(r[10]) || 1, disp: Number(r[11]) || 0, alt: String(r[12] || '') });
   });
   return m;
 }
 
-/** Resumen para el correo: unidades a pedir a cada proveedor para cubrir las recompras previstas. */
+/** Resumen para el correo: oportunidades de recompra de nuestros clientes (uso interno de venta). */
 function agResumenRepo_(ss) {
   const sh = ss.getSheetByName(AG_REPO);
-  if (!sh || sh.getLastRow() < 2) return '<h3>Reposición</h3><p>Sin datos aún: registra cada venta en «Pedidos» para que el agente prediga las recompras.</p>';
-  const dem = {};
-  sh.getRange(2, 1, sh.getLastRow() - 1, AG_ENC_REPO.length).getValues().forEach(r => {
-    if (!r[1] || Number(r[7]) > AG_DIAS_HORIZONTE) return;
-    const k = claveM_(r[8]), d = dem[k] = dem[k] || { cod: r[8], prod: r[9], prov: r[12] || '—', pide: 0, disp: r[11] === '' ? null : Number(r[11]) };
-    d.pide += Number(r[10]) || 0;
+  if (!sh || sh.getLastRow() < 2) return '<h3>Recompras</h3><p>Aún no hay ventas anotadas en «Pedidos».</p>';
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, AG_ENC_REPO.length).getValues().filter(r => r[1] && Number(r[7]) <= AG_DIAS_HORIZONTE);
+  const cli = new Set(v.map(r => r[1]));
+  const n = t => v.filter(r => String(r[13]).indexOf(t) >= 0).length;
+  return '<h3>Recompras · próximos ' + AG_DIAS_HORIZONTE + ' días</h3><p>' + cli.size + ' cliente(s) · ' + n('✅') + ' producto(s) para ofrecer · ' +
+    n('🔁') + ' con alternativa · ' + n('⏸') + ' sin stock publicado (no se ofrecen).</p><p style="color:#666">Detalle en la hoja «' + AG_REPO + '». Uso interno: no se comparte con proveedores.</p>';
+}
+
+// =====================================================================
+//  Ventas: anotación automática en «Pedidos» (CRM)
+// =====================================================================
+/**
+ * Copia a «Pedidos» las órdenes del catálogo web (base maestra «Pedidos») y las cotizaciones con estado
+ * ganada / vendida / aceptada. No duplica (usa el N° de orden o cotización). Omite estados de prueba o anulados.
+ * Precio por línea = precio del catálogo (distribuidor si existe); el total real de la orden queda en Notas.
+ */
+function importarVentas() {
+  const ss = hoja_(), ped = ss.getSheetByName('Pedidos'), b = base_();
+  const ya = new Set(ped.getLastRow() > 1 ? ped.getRange(2, 2, ped.getLastRow() - 1, 1).getValues().flat().map(String) : []);
+  const cl = ss.getSheetByName('Clientes'), C = colsClientes_(cl);
+  const porRuc = {}, zonaDe = {};
+  cl.getRange(2, 1, cl.getLastRow() - 1, cl.getLastColumn()).getValues().forEach(r => {
+    if (!r[0]) return; zonaDe[r[0]] = r[C.zona - 1];
+    const k = String(r[C.ruc - 1]).replace(/\D/g, ''); if (k) porRuc[k] = r[0];
   });
-  const falt = Object.values(dem).filter(d => d.disp === null || d.disp < d.pide);
-  const n = Object.keys(dem).length;
-  return '<h3>Reposición · próximos ' + AG_DIAS_HORIZONTE + ' días</h3><p>' + n + ' producto(s) con recompra prevista · <b>' + falt.length + '</b> sin stock suficiente.</p>' +
-    (falt.length ? '<ul>' + falt.map(d => '<li><b>' + d.cod + '</b> ' + d.prod + ' · se necesitan ' + d.pide + ' · disponible ' + (d.disp === null ? 'sin dato' : d.disp) + ' · proveedor ' + d.prov + '</li>').join('') + '</ul>' : '') +
-    '<p style="color:#666">Detalle en la hoja «' + AG_REPO + '».</p>';
+  let cat = []; try { cat = panelProductos(); } catch (e) { /* */ }
+  const pc = {}; cat.forEach(x => { pc[claveM_(x.c)] = x; });
+  const fuera = s => /prueba|test|anul|cancel|rechaz|perdid/i.test(String(s));
+  const nuevas = [], activos = new Set();
+  const agregar = (num, fecha, ruc, razon, items, totalDoc, canal, notaDoc) => {
+    let id = porRuc[String(ruc).replace(/\D/g, '')] || ((String(notaDoc).match(/C-\d{4,}/) || [])[0] || '');
+    String(items).split('|').forEach(x => {
+      const m = x.match(/(.+?)\s*×\s*(\d+)/); if (!m) return;
+      const cod = m[1].trim(), q = +m[2], p = pc[claveM_(cod)];
+      const pu = p ? (p.d > 0 ? p.d : p.p) : '';
+      nuevas.push([fecha || new Date(), num, id, razon, zonaDe[id] || '', cod, p ? p.n : '', q, pu, pu === '' ? '' : Math.round(pu * q * 100) / 100,
+        'Nuevo', canal, 'Anotado por el agente · total del documento: ' + totalDoc + (id ? '' : ' · ⚠️ cliente no registrado'), p ? p.m : '']);
+    });
+    if (id) activos.add(id);
+  };
+  try {
+    const o = b.getSheetByName('Pedidos');
+    if (o.getLastRow() > 1) o.getRange(2, 1, o.getLastRow() - 1, 14).getValues().forEach(r => {
+      if (!r[0] || ya.has(String(r[0])) || fuera(r[12]) || fuera(r[13])) return;
+      agregar(String(r[0]), aFecha_(r[1]), r[3], r[2], r[8], r[9], 'Catálogo web', r[13]);
+    });
+  } catch (e) { Logger.log('Órdenes web: ' + e.message); }
+  try {
+    const q = b.getSheetByName('Cotizaciones');
+    if (q.getLastRow() > 1) q.getRange(2, 1, q.getLastRow() - 1, 10).getValues().forEach(r => {
+      if (!r[1] || ya.has(String(r[1])) || !/ganad|vendid|aceptad/i.test(String(r[7]))) return;
+      agregar(String(r[1]), aFecha_(r[0]), r[3], r[4], r[5], 'S/ ' + r[6], 'Cotización ' + r[2], r[9]);
+    });
+  } catch (e) { Logger.log('Cotizaciones: ' + e.message); }
+  if (nuevas.length) {
+    const f = ped.getLastRow() + 1;
+    ped.getRange(f, 1, nuevas.length, 14).setValues(nuevas);
+    ped.getRange(f, 1, nuevas.length, 1).setNumberFormat('dd/mm/yyyy hh:mm');
+    activos.forEach(id => marcarClienteActivo_(ss, id));
+  }
+  Logger.log('Ventas anotadas: ' + nuevas.length + ' línea(s)');
+  return nuevas.length;
 }
