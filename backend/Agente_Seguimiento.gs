@@ -87,7 +87,8 @@ function agRedactar_() {
   const ya = new Set(deHoy().map(x => String(x.r[1])));
   const cola = panelDatos().cola; log('lista del día: ' + cola.length);
   const datos = {}; cola.forEach(c => { datos[c.id] = c; });
-  const nuevos = cola.filter(c => c.wa && !ya.has(String(c.id)));
+  // sin WhatsApp a números marcados como equivocados ni a celdas sin celular válido
+  const nuevos = cola.filter(c => agWa_(c.wa) && !/n[uú]mero correcto/i.test(c.motivo) && !ya.has(String(c.id)));
   if (nuevos.length) {
     const f = sh.getLastRow() + 1, n = nuevos.length;
     sh.getRange(f, 1, n, 12).setValues(nuevos.map(c => [new Date(), c.id, c.razon, agWa_(c.wa), c.zona, c.motivo, c.puntaje, '', '', false, 'Redactando…', '']));
@@ -137,8 +138,9 @@ function agGemini_(prompt) {
 
 /** 9 dígitos que empiezan en 9 → 51 + número (formato wa.me). */
 function agWa_(n) {
-  const d = String(n || '').replace(/\D/g, '');
-  return /^9\d{8}$/.test(d) ? '51' + d : d;
+  // toma el PRIMER celular válido (hay celdas con dos números juntos)
+  const m = String(n || '').replace(/\D/g, '').match(/^(?:51)?(9\d{8})/);
+  return m ? '51' + m[1] : '';
 }
 
 function agMensajeIA_(c, habituales) {
