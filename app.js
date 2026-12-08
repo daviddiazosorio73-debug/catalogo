@@ -146,7 +146,7 @@
     S.acceso = data.acceso === true && !!clave();
     // Nunca se usa otro precio que el de distribuidor que entrega la API con clave válida
     S.productos = (data.productos || []).filter(p => p.estado !== 'Oculto' && esDist(p));
-    S.productos.forEach(p => { p.precio = S.acceso ? Number(p.precio) || 0 : 0; delete p.precio; });
+    S.productos.forEach(p => { p.precio = S.acceso ? Number(p.precio) || 0 : 0; });
     S.porId = {};
     S.productos.forEach(p => {
       p._t = norm([p.codigo, p.nombre, p.marca, p.categoria, p.familia, p.lista, p.seccion].join(' '));
