@@ -1,4 +1,5 @@
-/* Tecno Log IA · Catálogo digital
+/* Tecno Log IA · Catálogo digital · SOLO distribuidores y mayoristas
+ * Precios de distribuidor solo con enlace privado (?k=CLAVE, se guarda en el equipo). Sin clave: sin precios.
  * Datos: API de Google Apps Script (config.js → api) o, si no hay API, data/productos.json.
  * Vistas: inicio (ofertas, marcas, categorías), resultados, producto (uno a la vez),
  * presentación (play), carrito, cotización (PDF + WhatsApp) y orden de compra con firma.
@@ -8,7 +9,7 @@
   const CFG = window.CATALOGO_CONFIG || {};
   const $ = (s, el = document) => el.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = n => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = n => !S.acceso ? '—' : 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const normCod = s => String(s || '').toUpperCase().replace(/[\s\-_.\/]/g, '');
   const store = {
@@ -21,11 +22,17 @@
     cart: store.get('tli_cart', {}),   // {id: cantidad}
     lista: [],                         // lista actual (para siguiente/anterior y presentación)
     filtro: { q: '', marca: '', cat: '', sec: '' },
-    canal: store.get('tli_canal', 'final'),   // 'final' (consumidor final, PVP) | 'dist' (distribuidores)
-    vis: [],                           // productos del canal actual
+    acceso: false,                     // true = enlace privado válido (precio distribuidor)
+    vis: [],                           // productos visibles (solo con precio distribuidor)
     oferta: '',
   };
   const params = new URLSearchParams(location.search);
+  // Enlace privado de distribuidor: ?k=CLAVE → se guarda en el equipo y se quita de la barra de direcciones
+  if (params.get('k')) {
+    store.set('tli_k', params.get('k').trim()); params.delete('k');
+    try { history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash); } catch { /* */ }
+  }
+  const clave = () => store.get('tli_k', '');
   if (params.get('d')) sessionStorage.setItem('tli_origen', params.get('d'));
   const origen = () => sessionStorage.getItem('tli_origen') || 'directo';
   // Sesión anónima del equipo (para métricas y carritos; no guarda datos personales)
@@ -62,7 +69,7 @@
     if (!items.length || firma === ultimoSync) return;
     const enviar = () => {
       ultimoSync = firma;
-      const body = JSON.stringify({ accion: 'carrito', sesion: SES, ruc: c.ruc, razon: c.razon || '', celular: c.celular || '', origen: origen(), items });
+      const body = JSON.stringify({ accion: 'carrito', k: clave(), sesion: SES, ruc: c.ruc, razon: c.razon || '', celular: c.celular || '', origen: origen(), items });
       try { fetch(CFG.api, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body }); } catch { /* sin conexión */ }
     };
     if (ya) enviar(); else syncT = setTimeout(enviar, 4000);
@@ -87,10 +94,11 @@
     if (R_EMP.test(p.categoria || '')) return 'Emprendedores';
     return 'Industria';
   }
-  // Canal distribuidores: solo marcas con precio distribuidor autorizado (hoy, Oster).
-  const esDist = p => p.dist === true || (p.dist === undefined && /^oster$/i.test(p.marca || ''));
+  // Solo productos con precio distribuidor autorizado (columna W de la base maestra).
+  const esDist = p => p.dist === true;
+  const WA_ENLACE = () => 'https://wa.me/' + (S.config.whatsapp || '51928146619') + '?text=' + encodeURIComponent('Hola Tecno Log IA, soy distribuidor/mayorista y quiero mi enlace de precios. Mi RUC es: ');
   function filtrarCanal() {
-    S.vis = S.canal === 'dist' ? S.productos.filter(esDist) : S.productos;
+    S.vis = S.productos.filter(esDist);
     const cuenta = (key) => {
       const m = {};
       S.vis.forEach(p => { const k = p[key] || 'Otras'; m[k] = (m[k] || 0) + 1; });
@@ -98,13 +106,10 @@
     };
     S.marcas = cuenta('marca');
     S.categorias = cuenta('categoria');
-    const dist = S.canal === 'dist';
-    $('#ribbon-t').textContent = dist ? 'DISTRIBUIDORES Y MAYORISTAS' : 'CONSUMIDOR FINAL';
+    $('#ribbon-t').textContent = 'DISTRIBUIDORES Y MAYORISTAS';
   }
-  const canalHTML = () => `<div class="canal" role="tablist">
-      <button class="${S.canal === 'final' ? 'on' : ''}" data-canal="final">🛒 Consumidor final</button>
-      <button class="${S.canal === 'dist' ? 'on' : ''}" data-canal="dist">🤝 Distribuidores</button></div>
-    ${S.canal === 'dist' ? '<p class="nota">Por ahora solo <b>Oster</b> tiene precio distribuidor autorizado. Se muestra el PVP; tu precio por nivel se aplica en tu cotización.</p>' : ''}`;
+  const bloqueo = () => `<a class="btn gold" target="_blank" rel="noopener" href="${esc(WA_ENLACE())}">🔒 Pide tu enlace al WhatsApp ${esc((S.config.whatsapp || '51928146619').replace(/^51/, '').replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3'))}</a>`;
+  const canalHTML = () => S.acceso ? '' : `<p class="nota">🔒 <b>Precios solo para distribuidores y mayoristas.</b> ${bloqueo()}</p>`;
 
   // ---------- Carga ----------
   // Muestra al instante lo guardado en el equipo y actualiza en segundo plano desde la hoja.
@@ -114,15 +119,19 @@
       const r = await Promise.race([fetch('assets/d/index.json', { cache: 'no-cache' }), new Promise((_, ko) => setTimeout(ko, 1500))]);
       if (r && r.ok) S.espejo = new Set(await r.json());
     } catch { /* sin espejo: se usa Drive */ }
-    const guardado = store.get('tli_cache', null);
+    const guardado = store.get('tli_cache2', null);
     let mostrado = false;
     if (guardado && guardado.productos && guardado.productos.length) { aplicar(guardado); mostrado = true; }
     let data = null;
     if (CFG.api) {
       try {
-        const r = await fetch(CFG.api + '?accion=productos', { cache: 'no-store' });
+        const r = await fetch(CFG.api + '?accion=productos' + (clave() ? '&k=' + encodeURIComponent(clave()) : ''), { cache: 'no-store' });
         data = await r.json();
-        if (!data.ok) data = null; else store.set('tli_cache', data);
+        if (!data.ok) data = null;
+        else {
+          if (clave() && data.acceso === false) { store.set('tli_k', ''); toast('Tu enlace de precios ya no es válido. Pide uno nuevo por WhatsApp.'); }
+          store.set('tli_cache2', data);
+        }
       } catch { data = null; }
     }
     if (!data && !mostrado) {
@@ -134,7 +143,10 @@
 
   function aplicar(data, refresco) {
     S.config = data.config || {};
-    S.productos = (data.productos || []).filter(p => p.estado !== 'Oculto');
+    S.acceso = data.acceso === true && !!clave();
+    // Nunca se usa otro precio que el de distribuidor que entrega la API con clave válida
+    S.productos = (data.productos || []).filter(p => p.estado !== 'Oculto' && esDist(p));
+    S.productos.forEach(p => { p.precio = S.acceso ? Number(p.precio) || 0 : 0; delete p.precio; });
     S.porId = {};
     S.productos.forEach(p => {
       p._t = norm([p.codigo, p.nombre, p.marca, p.categoria, p.familia, p.lista, p.seccion].join(' '));
@@ -143,7 +155,7 @@
     });
     S.productos.forEach(p => { p._s = seccionDe(p); });
     filtrarCanal();
-    if (S.config.vigencia) $('#vig').textContent = '· PVP con IGV · ' + S.config.vigencia;
+    if (S.config.vigencia) $('#vig').textContent = (S.acceso ? '· Precio distribuidor con IGV · ' : '· ') + S.config.vigencia;
     $('#wa').href = 'https://wa.me/' + (S.config.whatsapp || '51928146619') + '?text=' + encodeURIComponent('Hola Tecno Log IA, tengo una consulta del catálogo digital.');
     mostrarAsesor();
     Object.keys(S.cart).forEach(id => { if (!S.porId[id]) delete S.cart[id]; });
@@ -205,7 +217,7 @@
       <div class="ph">${imgHTML(p)}${badges(p)}${p.estado !== 'Agotado' ? `<button class="add" data-add="${esc(p.id)}" aria-label="Agregar al carrito">+</button>` : ''}</div>
       <div class="info"><span class="cod">${esc(p.marca ? p.marca + ' · ' : '')}${esc(p.codigo)}</span>
       <span class="nom">${esc(p.nombre)}</span>
-      <span class="pre">${money(p.pvp)} <small>inc. IGV</small></span></div>
+      <span class="pre">${S.acceso ? money(p.precio) + ' <small>inc. IGV</small>' : '🔒 <small>Precio distribuidor</small>'}</span></div>
     </article>`;
 
   // ---------- Búsqueda ----------
@@ -231,8 +243,6 @@
     const h = location.hash.slice(1);
     const hp = new URLSearchParams(h);
     S.filtro = { q: hp.get('q') || '', marca: hp.get('m') || '', cat: hp.get('c') || '', sec: hp.get('s') || '' };
-    const v = hp.get('v');
-    if ((v === 'dist' || v === 'final') && v !== S.canal) { S.canal = v; store.set('tli_canal', v); filtrarCanal(); }
     $('#q').value = S.filtro.q;
     if (S.filtro.q || S.filtro.marca || S.filtro.cat || S.filtro.sec) vistaResultados(); else vistaInicio();
     if (id && S.porId[id]) abrirProducto(id);
@@ -264,7 +274,7 @@
       <div class="secciones">${SECCIONES.map(x => `<button class="sec" data-s="${esc(x.id)}" ${nSec[x.id] ? '' : 'disabled'}>
         <span class="ico">${x.ico}</span><b>${esc(x.id)}</b><small>${nSec[x.id] ? nSec[x.id] + ' productos' : 'Próximamente'}</small><i>${esc(x.txt)}</i></button>`).join('')}</div>
       ${ultDisp.length ? `<section class="repetir"><div><b>Tu último pedido</b> · N° ${esc(ult.numero)} · ${esc(ult.fecha)}<br>
-        <span class="meta">${ultDisp.length} producto${ultDisp.length === 1 ? '' : 's'} · ${money(ultDisp.reduce((t, x) => t + S.porId[x.id].pvp * x.cantidad, 0))} a precio de hoy</span></div>
+        <span class="meta">${ultDisp.length} producto${ultDisp.length === 1 ? '' : 's'} · ${money(ultDisp.reduce((t, x) => t + S.porId[x.id].precio * x.cantidad, 0))} a precio de hoy</span></div>
         <button class="btn red" data-repetir>↻ Volver a pedir</button></section>` : ''}
       ${tabs.length ? `<section class="hero">
         <h2>🔥 Ofertas</h2>
@@ -274,7 +284,7 @@
       <h2>Marcas</h2>
       <div class="row">${S.marcas.map(([m, n]) => `<button class="pill" data-m="${esc(m)}">${esc(m)} <b>${n}</b></button>`).join('')}</div>
       ${nuevos.length ? `<h2>Novedades</h2><div class="grid">${nuevos.map(tarjeta).join('')}</div>` : ''}
-      <footer class="pie">${esc(S.config.nombre || 'Tecno Log IA')} · ${S.vis.length} productos · ${S.canal === 'dist' ? 'Distribuidores y mayoristas' : 'Consumidor final'} · PVP con IGV</footer>`;
+      <footer class="pie">${esc(S.config.nombre || 'Tecno Log IA')} · ${S.vis.length} productos · Distribuidores y mayoristas${S.acceso ? ' · Precio distribuidor con IGV' : ''}</footer>`;
     S.lista = lista.length ? lista : S.vis;
   }
 
@@ -343,7 +353,7 @@
         <h1>${esc(p.nombre)}</h1>
         <div class="meta">Código <b>${esc(p.codigo)}</b> · ${esc(p.categoria)}${p.familia ? ' · ' + esc(p.familia) : ''}</div>
         <div>${badges(p).replace('class="badges"', 'class="row"')}</div>
-        <div class="precio">${money(p.pvp)}<small>Precio de venta al público (PVP) · incluye IGV</small></div>
+        <div class="precio">${S.acceso ? money(p.precio) + '<small>Precio distribuidor · incluye IGV</small>' : '🔒<small>Precio solo para distribuidores</small> ' + bloqueo()}</div>
         ${p.descripcion ? `<p class="desc">${esc(p.descripcion)}</p>` : ''}
         ${p.ideal ? `<p class="ideal"><b>Ideal para:</b> ${esc(p.ideal)}</p>` : ''}
         ${variantes.length ? `<div><b>Otras presentaciones</b><div class="var">${variantes.map(v => `<button class="pill" data-ver="${esc(v.id)}">${esc(v.nombre.replace(p.nombre, '').trim() || v.id)}</button>`).join('')}</div></div>` : ''}
@@ -405,7 +415,7 @@
       <div class="bar"><i id="pbar"></i></div>
       <div class="ptop"><img src="assets/logo-wordmark.png" alt="Tecno Log IA"><span>${playI + 1} / ${playL.length}</span></div>
       <div class="pstage">${fotosDe(p)[0] ? imgTag(fotosDe(p)[0], altsDe(p), 'alt=""') : `<div class="noimg" style="width:min(60vh,80vw);height:min(60vh,80vw);border-radius:18px"><div><img src="assets/icon-192.png" alt="">${esc(p.codigo)}</div></div>`}</div>
-      <div class="pinfo"><div>${esc(p.marca || '')} · ${esc(p.codigo)}</div><h3>${esc(p.nombre)}</h3><div class="pp">${money(p.pvp)}</div></div>
+      <div class="pinfo"><div>${esc(p.marca || '')} · ${esc(p.codigo)}</div><h3>${esc(p.nombre)}</h3><div class="pp">${money(p.precio)}</div></div>
       <div class="pctl">
         <button class="btn ghost" data-pl="-1">‹ Anterior</button>
         <button class="btn" data-pl="pausa">${pausado ? '▶ Seguir' : '❚❚ Pausa'}</button>
@@ -438,7 +448,7 @@
     toast('✓ ' + p.codigo + ' en el carrito (' + S.cart[id] + ')');
   }
   function totalCart() {
-    return Object.entries(S.cart).reduce((t, [id, q]) => t + (S.porId[id] ? S.porId[id].pvp * q : 0), 0);
+    return Object.entries(S.cart).reduce((t, [id, q]) => t + (S.porId[id] ? S.porId[id].precio * q : 0), 0);
   }
   function abrirCart() {
     const ids = Object.keys(S.cart);
@@ -447,13 +457,13 @@
       <div class="items">${ids.length ? ids.map(id => {
         const p = S.porId[id];
         return `<div class="it">${imgHTML(p)}<div><div class="cod">${esc(p.codigo)}</div><div class="nom" style="font-size:13px">${esc(p.nombre)}</div>
-          <div><b>${money(p.pvp * S.cart[id])}</b> <button class="x" data-del="${esc(id)}">Quitar</button></div></div>
+          <div><b>${money(p.precio * S.cart[id])}</b> <button class="x" data-del="${esc(id)}">Quitar</button></div></div>
           <div class="qty"><button data-cq="${esc(id)}" data-d="-1">−</button><input value="${S.cart[id]}" data-ci="${esc(id)}" type="number" min="1"><button data-cq="${esc(id)}" data-d="1">+</button></div></div>`;
       }).join('') : '<div class="vacio">Tu carrito está vacío.<br>Toca <b>+</b> en cualquier producto para agregarlo.</div>'}</div>
       <div class="sum"><div class="t"><span>Total</span><span>${money(totalCart())}</span></div>
-        <small class="meta">PVP · incluye IGV · sujeto a stock</small>
+        <small class="meta">${S.acceso ? 'Precio distribuidor · incluye IGV · sujeto a stock' : 'Precios con tu enlace de distribuidor'}</small>
         ${completa(ids)}
-        <button class="btn red" data-orden ${ids.length ? '' : 'disabled'}>Generar orden de compra</button>
+        ${S.acceso ? `<button class="btn red" data-orden ${ids.length ? '' : 'disabled'}>Generar orden de compra</button>` : bloqueo()}
         <button class="btn gold" data-cotizar ${ids.length ? '' : 'disabled'}>🧾 Solicitar cotización</button>
         <button class="btn ghost" data-ccerrar>Seguir comprando</button></div>`;
     $('#cart').hidden = false;
@@ -474,13 +484,14 @@
     });
     if (!sug.length) return '';
     return `<div class="completa"><b>Completa tu pedido</b><div class="cmini">${sug.map(p => `
-      <div class="mini" data-ver="${esc(p.id)}">${imgHTML(p)}<span>${esc(p.categoria)}</span><b>${money(p.pvp)}</b>
+      <div class="mini" data-ver="${esc(p.id)}">${imgHTML(p)}<span>${esc(p.categoria)}</span><b>${money(p.precio)}</b>
       <button class="pill" data-addc="${esc(p.id)}">+ Agregar</button></div>`).join('')}</div></div>`;
   }
 
   // ---------- Orden de compra ----------
   let firma = { ctx: null, dibujo: false, vacia: true };
   function abrirOrden() {
+    if (!S.acceso) { toast('La orden de compra requiere tu enlace de distribuidor.'); window.open(WA_ENLACE(), '_blank', 'noopener'); return; }
     cerrarCart();
     const c = store.get('tli_cliente', {});
     const ids = Object.keys(S.cart);
@@ -488,7 +499,7 @@
       <button class="pvclose" data-cocerrar aria-label="Cerrar">✕</button>
       <h1 style="margin:0 0 4px">Orden de compra</h1>
       <p class="meta" style="margin:0 0 14px">Solo distribuidores y mayoristas · Recibirás la orden en tu correo.</p>
-      <div class="resumen">${ids.map(id => `<div><span>${S.cart[id]} × ${esc(S.porId[id].codigo)} · ${esc(S.porId[id].nombre)}</span><b>${money(S.porId[id].pvp * S.cart[id])}</b></div>`).join('')}
+      <div class="resumen">${ids.map(id => `<div><span>${S.cart[id]} × ${esc(S.porId[id].codigo)} · ${esc(S.porId[id].nombre)}</span><b>${money(S.porId[id].precio * S.cart[id])}</b></div>`).join('')}
         <div><span><b>TOTAL (inc. IGV)</b></span><b>${money(totalCart())}</b></div></div>
       <h2>Tus datos</h2>
       <form class="form" id="fo" novalidate>
@@ -560,7 +571,7 @@
     if (!CFG.api) { msg.textContent = 'La app aún no está conectada al sistema de órdenes. Escríbenos por WhatsApp.'; msg.className = 'err'; return; }
     const btn = $('#enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
     const payload = {
-      accion: 'orden', ...d, origen: origen(), sesion: SES,
+      accion: 'orden', ...d, k: clave(), origen: origen(), sesion: SES,
       items: Object.entries(S.cart).map(([id, cantidad]) => ({ id, cantidad })),
       firma: $('#firma').toDataURL('image/png'),
     };
@@ -637,11 +648,11 @@
     enviarEventos(); sincronizarCarrito(true);
     // Registra la cotización: si el RUC es nuevo, el cliente entra a «Clientes» como «Nuevo» y a la lista «Hoy» del asesor
     if (CFG.api) try { fetch(CFG.api, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ accion: 'cotizacion', numero, sesion: SES, origen: origen(), ruc: d.ruc, razon: d.razon, contacto: d.contacto, celular: d.celular, email: d.email || '', ciudad: d.ciudad || '', notas: d.notas || '', items }) }); } catch { /* sin conexión */ }
+      body: JSON.stringify({ accion: 'cotizacion', numero, k: clave(), sesion: SES, origen: origen(), ruc: d.ruc, razon: d.razon, contacto: d.contacto, celular: d.celular, email: d.email || '', ciudad: d.ciudad || '', notas: d.notas || '', items }) }); } catch { /* sin conexión */ }
     const enlace = location.origin + location.pathname + '?d=cot&ruc=' + d.ruc + '&pedido=' + encodeURIComponent(items.map(x => x.id + '*' + x.cantidad).join(','));
     const wa = 'Hola Tecno Log IA, solicito la cotización ' + numero + ' (' + d.razon + ', RUC ' + d.ruc + '):\n' +
       items.map(x => '• ' + x.cantidad + ' × ' + S.porId[x.id].codigo + ' · ' + S.porId[x.id].nombre).join('\n') +
-      '\nTotal referencial: ' + money(total) + ' (inc. IGV)' + (d.notas ? '\nNotas: ' + d.notas : '') + '\nVer: ' + enlace;
+      (S.acceso ? '\nTotal referencial: ' + money(total) + ' (inc. IGV)' : '') + (d.notas ? '\nNotas: ' + d.notas : '') + '\nVer: ' + enlace;
     const fmt = x => x.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
     $('#co').innerHTML = `<div class="cobox">
       <div class="noprint" style="display:flex;justify-content:flex-end"><button class="pvclose" style="position:static" data-cocerrar aria-label="Cerrar">✕</button></div>
@@ -654,7 +665,7 @@
           <div><span>Fecha</span><b>${fmt(hoy)}</b></div><div><span>Válida hasta</span><b>${fmt(vence)}</b></div>
         </div>
         <table><thead><tr><th>Código</th><th>Descripción</th><th>Cant.</th><th>P. unit.</th><th>Subtotal</th></tr></thead><tbody>
-          ${items.map(x => { const p = S.porId[x.id]; return `<tr><td>${esc(p.codigo)}</td><td>${esc(p.nombre)}${p.marca ? ' · ' + esc(p.marca) : ''}</td><td>${x.cantidad}</td><td>${money(p.pvp)}</td><td>${money(p.pvp * x.cantidad)}</td></tr>`; }).join('')}
+          ${items.map(x => { const p = S.porId[x.id]; return `<tr><td>${esc(p.codigo)}</td><td>${esc(p.nombre)}${p.marca ? ' · ' + esc(p.marca) : ''}</td><td>${x.cantidad}</td><td>${money(p.precio)}</td><td>${money(p.precio * x.cantidad)}</td></tr>`; }).join('')}
         </tbody><tfoot><tr><td colspan="4">TOTAL (incluye IGV)</td><td>${money(total)}</td></tr></tfoot></table>
         ${d.notas ? `<p><b>Notas:</b> ${esc(d.notas)}</p>` : ''}
         <p class="cond">Precios en soles, incluyen IGV. Válida ${dias} días o hasta agotar stock. Sujeta a confirmación de stock, condiciones de pago y despacho por Tecno Log IA. Esta cotización no es una orden de compra.</p>
@@ -663,7 +674,7 @@
       <div class="noprint cotacc">
         <a class="btn green" target="_blank" rel="noopener" href="https://wa.me/${esc(S.config.whatsapp || '51928146619')}?text=${encodeURIComponent(wa)}">Enviar por WhatsApp</a>
         <button class="btn gold" data-cotpdf>Descargar PDF</button>
-        <button class="btn red" data-orden>Convertir en orden de compra</button>
+        ${S.acceso ? '<button class="btn red" data-orden>Convertir en orden de compra</button>' : ''}
         <button class="btn ghost" data-cocerrar>Seguir viendo el catálogo</button>
       </div></div>`;
     $('#co').scrollTop = 0;
@@ -699,10 +710,6 @@
     if (ds.c) { cerrarProducto(); cerrarCart(); irA({ c: ds.c }); return; }
     if (ds.s) { irA({ s: ds.s }); return; }
     if (ds.sc) { irA({ s: S.filtro.sec, m: S.filtro.marca, c: ds.sc === S.filtro.cat ? '' : ds.sc }); return; }
-    if (ds.canal) {
-      if (ds.canal !== S.canal) { S.canal = ds.canal; store.set('tli_canal', S.canal); filtrarCanal(); track('canal', S.canal); }
-      const f = { s: S.filtro.sec, q: S.filtro.q }; irA(f); router(); return;
-    }
     if ('inicio' in ds) { irA({}); return; }
     if (ds.quitar) { const f = { s: S.filtro.sec, q: S.filtro.q, m: S.filtro.marca, c: S.filtro.cat }; f[ds.quitar] = ''; if (ds.quitar === 's') f.c = ''; irA(f); return; }
     if (ds.play) { abrirPlay(ds.play === 'lista' ? S.lista : S.lista); return; }
@@ -783,7 +790,7 @@
     box.innerHTML = `<header><b>✨ Asesor IA</b><button data-as="cerrar" aria-label="Cerrar">✕</button></header>
       <div class="asmsgs" id="asmsgs">${msgs.map((m, k) => `<div class="am ${m.rol}">${esc(m.texto).replace(/\n/g, '<br>')}
         ${(m.productos || []).length ? `<div class="asprod">${m.productos.filter(x => S.porId[x.id]).map(x => { const p = S.porId[x.id]; return `
-          <div class="aspi" data-ver="${esc(p.id)}">${imgHTML(p)}<div><b>${x.cantidad} × ${esc(p.nombre)}</b><br><span class="meta">${esc(p.codigo)} · ${money(p.pvp)} c/u</span>${x.motivo ? `<br><small>${esc(x.motivo)}</small>` : ''}</div></div>`; }).join('')}
+          <div class="aspi" data-ver="${esc(p.id)}">${imgHTML(p)}<div><b>${x.cantidad} × ${esc(p.nombre)}</b><br><span class="meta">${esc(p.codigo)} · ${money(p.precio)} c/u</span>${x.motivo ? `<br><small>${esc(x.motivo)}</small>` : ''}</div></div>`; }).join('')}
           <button class="btn red" data-as="todo" data-k="${k}">Agregar todo al carrito</button></div>` : ''}</div>`).join('')}
         ${asOcupado ? '<div class="am asesor">Pensando…</div>' : ''}</div>
       <form class="asform" id="asform"><input id="asq" placeholder="Escribe tu consulta…" autocomplete="off" maxlength="500"><button class="btn red" ${asOcupado ? 'disabled' : ''}>Enviar</button></form>
@@ -797,7 +804,7 @@
     asH.push({ rol: 'cliente', texto: q }); asOcupado = true; pintarAsesor();
     try {
       const r = await (await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ accion: 'asesor', sesion: SES, origen: origen(), pregunta: q, historial: asH.slice(-7, -1).map(m => ({ rol: m.rol, texto: m.texto })) }) })).json();
+        body: JSON.stringify({ accion: 'asesor', k: clave(), sesion: SES, origen: origen(), pregunta: q, historial: asH.slice(-7, -1).map(m => ({ rol: m.rol, texto: m.texto })) }) })).json();
       asH.push(r.ok ? { rol: 'asesor', texto: r.mensaje, productos: r.productos } : { rol: 'asesor', texto: r.error || 'No pude responder ahora. Escríbenos por WhatsApp.' });
     } catch { asH.push({ rol: 'asesor', texto: 'Sin conexión. Intenta de nuevo o escríbenos por WhatsApp.' }); }
     asOcupado = false; guardarAs(); pintarAsesor();

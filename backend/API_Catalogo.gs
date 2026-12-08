@@ -17,6 +17,12 @@
  *  Asesor IA: en ⚙️ Configuración del proyecto → Propiedades del script → GEMINI_API_KEY = tu clave de Google AI Studio.
  *
  * Los precios de la orden SIEMPRE se recalculan aquí con la base maestra (no se confía en el navegador).
+ *
+ * TECNO LOG IA = SOLO DISTRIBUIDORES Y MAYORISTAS (Etapa 2c-A):
+ *  · Solo salen productos con precio distribuidor (columna W > 0). El PVP (columna H) NUNCA sale por esta API.
+ *  · Enlace privado: catálogo/?k=CLAVE. Con clave válida la API devuelve «precio» = W; sin clave, sin precios.
+ *  · Órdenes solo con clave válida, a precio W. Clave: ejecutar «cambiarClaveDistribuidor» (crea o cambia) o
+ *    «verEnlaceDistribuidor». Se guarda en Propiedades del script → DIST_CLAVE (varias separadas por coma).
  */
 const BASE_MAESTRA = '1_XtTBAGbIJFcbP6tLNTU4cADwF1eKN59WaX1olJkvOE';      // Tecno Log IA · Catálogo App (base maestra)
 const HOJA_CLIENTES = '12gaQxik4JuXN6cXUf7AwoQEWBSoEMwf6Drj8sAywh-s';    // Tecno Log IA — Hoja maestra (distribuidores)
@@ -31,7 +37,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   try {
     if (p.accion === 'ruc') return json_(buscarRuc_(p.ruc));
-    return json_(catalogo_());
+    return json_(catalogo_(p.k));
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
@@ -83,7 +89,7 @@ function productos_() {
   const nc = Math.min(Math.max(sh.getLastColumn(), 22), 24);
   const v = sh.getRange(2, 1, sh.getLastRow() - 1, nc).getValues();
   return v.filter(r => r[0] && r[9] !== 'Oculto').map(r => ({
-    dist: Number(r[22]) > 0, seccion: String(r[23] || ''),
+    dist: Number(r[22]) > 0, w: Number(r[22]) || 0, seccion: String(r[23] || ''),   // w: SOLO uso interno
     id: String(r[0]), codigo: String(r[1]), marca: String(r[2] || ''), lista: String(r[3] || ''),
     familia: String(r[4] || ''), categoria: String(r[5] || ''), nombre: String(r[6] || ''),
     pvp: Number(r[7]) || 0, nuevo: r[8] === 'Sí', estado: String(r[9] || 'Activo'),
@@ -96,11 +102,44 @@ function productos_() {
   }));
 }
 
-function catalogo_() {
+/** Productos del canal Tecno Log IA: solo con precio distribuidor (W > 0). */
+function productosDist_() { return productos_().filter(p => p.dist && p.w > 0); }
+
+/** ¿Clave de distribuidor válida? (Propiedad DIST_CLAVE; admite varias separadas por coma) */
+function accesoDist_(k) {
+  k = String(k || '').trim();
+  if (k.length < 8) return false;
+  const v = String(PropertiesService.getScriptProperties().getProperty('DIST_CLAVE') || '');
+  return v.split(',').map(x => x.trim()).filter(Boolean).indexOf(k) >= 0;
+}
+
+function catalogo_(k) {
   const cfg = config_();
   // datos internos que no van al navegador
   delete cfg.hojaVentas; delete cfg.correoResumen; delete cfg.copia; delete cfg.modelo;
-  return { ok: true, actualizado: new Date().toISOString(), config: cfg, productos: productos_() };
+  const acceso = accesoDist_(k);
+  cfg.precios = acceso ? 'Precio distribuidor' : '';
+  const productos = productosDist_().map(p => {
+    const o = Object.assign({}, p);
+    delete o.pvp; delete o.w;               // el PVP y W nunca salen como tales
+    if (acceso) o.precio = p.w;             // con clave válida: precio distribuidor
+    return o;
+  });
+  return { ok: true, actualizado: new Date().toISOString(), acceso: acceso, config: cfg, productos: productos };
+}
+
+/** Crea (o cambia) la clave del enlace privado de distribuidores. La anterior deja de funcionar. Ver el enlace en el registro. */
+function cambiarClaveDistribuidor() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let k = ''; for (let i = 0; i < 14; i++) k += abc[Math.floor(Math.random() * abc.length)];
+  PropertiesService.getScriptProperties().setProperty('DIST_CLAVE', k);
+  Logger.log('Nueva clave de distribuidores. Enlace privado: https://daviddiazosorio73-debug.github.io/catalogo/?k=' + k);
+  return k;
+}
+
+function verEnlaceDistribuidor() {
+  const v = String(PropertiesService.getScriptProperties().getProperty('DIST_CLAVE') || '').split(',')[0].trim();
+  Logger.log(v ? 'Enlace privado: https://daviddiazosorio73-debug.github.io/catalogo/?k=' + v : 'Aún no hay clave: ejecuta «cambiarClaveDistribuidor».');
 }
 
 // ---------- Clientes por RUC ----------
@@ -160,24 +199,26 @@ function registrarOrden_(d) {
     if (!d.razon || !d.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return { ok: false, error: 'Faltan datos del cliente' };
     if (!d.firma || String(d.firma).indexOf('data:image/png;base64,') !== 0) return { ok: false, error: 'Falta la firma' };
     if (!Array.isArray(d.items) || !d.items.length) return { ok: false, error: 'El carrito está vacío' };
+    if (!accesoDist_(d.k)) return { ok: false, error: 'La orden requiere tu enlace de distribuidor. Pídelo por WhatsApp.' };
 
-    // Precios desde la base maestra
+    // Precios desde la base maestra: SOLO precio distribuidor (W)
     const cat = {};
-    productos_().forEach(p => cat[p.id] = p);
+    productosDist_().forEach(p => cat[p.id] = p);
     const lineas = [];
     let total = 0;
     d.items.forEach(it => {
       const p = cat[it.id];
       const q = Math.max(1, Math.min(999, parseInt(it.cantidad, 10) || 0));
-      if (!p || !p.pvp) return;
-      const sub = Math.round(p.pvp * q * 100) / 100;
+      if (!p || !p.w) return;
+      const sub = Math.round(p.w * q * 100) / 100;
       total += sub;
-      lineas.push({ id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, estado: p.estado, cantidad: q, precio: p.pvp, subtotal: sub });
+      lineas.push({ id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, estado: p.estado, cantidad: q, precio: p.w, subtotal: sub });
     });
     if (!lineas.length) return { ok: false, error: 'Ningún producto válido en el carrito' };
     total = Math.round(total * 100) / 100;
 
     const cfg = config_();
+    cfg.precios = 'Precio distribuidor';
     const ss = SpreadsheetApp.openById(BASE_MAESTRA);
     const shPed = ss.getSheetByName('Pedidos');
     const numero = siguienteNumero_(shPed);
@@ -300,11 +341,11 @@ function registrarFirma_(ss, ruc, razon, firmante, doc, url, dataUrl) {
 function registrarCotizacion_(d) {
   const ruc = String(d.ruc || '').replace(/\D/g, '');
   if (!/^(10|15|17|20)\d{9}$/.test(ruc) || !Array.isArray(d.items)) return { ok: false, error: 'Datos incompletos' };
-  const cat = {}; productos_().forEach(p => cat[p.id] = p);
+  const cat = {}; productosDist_().forEach(p => cat[p.id] = p);
   let total = 0;
   const lineas = d.items.slice(0, 60).map(it => {
     const p = cat[it.id]; const q = Math.max(1, Math.min(999, parseInt(it.cantidad, 10) || 1));
-    if (!p) return null; total += p.pvp * q; return p.codigo + ' × ' + q;
+    if (!p) return null; total += p.w * q; return p.codigo + ' × ' + q;
   }).filter(Boolean);
   total = Math.round(total * 100) / 100;
   const numero = String(d.numero || '').slice(0, 30);
@@ -330,11 +371,11 @@ function registrarCarrito_(d) {
   const ruc = String(d.ruc || '').replace(/\D/g, '');
   const sesion = String(d.sesion || '').slice(0, 40);
   if (!sesion || !/^(10|15|17|20)\d{9}$/.test(ruc) || !Array.isArray(d.items)) return { ok: false };
-  const cat = {}; productos_().forEach(p => cat[p.id] = p);
+  const cat = {}; productosDist_().forEach(p => cat[p.id] = p);
   let total = 0;
   const lineas = d.items.slice(0, 60).map(it => {
     const p = cat[it.id]; const q = Math.max(1, Math.min(999, parseInt(it.cantidad, 10) || 1));
-    if (!p) return null; total += p.pvp * q; return p.codigo + ' × ' + q;
+    if (!p) return null; total += p.w * q; return p.codigo + ' × ' + q;
   }).filter(Boolean);
   if (!lineas.length) return { ok: false };
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
@@ -393,12 +434,13 @@ function registrarEventos_(d) {
 function catalogoTexto_() {
   const cache = CacheService.getScriptCache();
   const partes = [];
-  for (let k = 0; k < 8; k++) { const c = cache.get('cat_' + k); if (c === null) { partes.length = 0; break; } partes.push(c); }
+  for (let k = 0; k < 8; k++) { const c = cache.get('catd_' + k); if (c === null) { partes.length = 0; break; } partes.push(c); }
   if (partes.length) return partes.join('');
-  const txt = productos_().filter(p => p.estado !== 'Agotado').map(p =>
-    [p.id, p.marca, p.categoria, p.nombre, 'S/' + p.pvp, p.estado === 'Próximo ingreso' ? 'próximo ingreso' : ''].join(' | ')).join('\n');
+  // Sin precios: el distribuidor los ve en el catálogo con su enlace privado
+  const txt = productosDist_().filter(p => p.estado !== 'Agotado').map(p =>
+    [p.id, p.marca, p.categoria, p.nombre, p.estado === 'Próximo ingreso' ? 'próximo ingreso' : ''].join(' | ')).join('\n');
   const trozo = Math.ceil(txt.length / 8);
-  try { for (let k = 0; k < 8; k++) cache.put('cat_' + k, txt.slice(k * trozo, (k + 1) * trozo), 1800); } catch (e) { /* caché llena */ }
+  try { for (let k = 0; k < 8; k++) cache.put('catd_' + k, txt.slice(k * trozo, (k + 1) * trozo), 1800); } catch (e) { /* caché llena */ }
   return txt;
 }
 
@@ -420,12 +462,12 @@ function asesor_(d) {
   if (!pregunta) return { ok: false, error: 'Escribe tu consulta.' };
 
   const sistema = `Eres el asesor comercial de ${cfg.nombre} (Tecnología e IA para el Perú). Atiendes SOLO a distribuidores, mayoristas y negocios.
-Recomiendas equipos y productos EXCLUSIVAMENTE del catálogo de abajo (formato: id | marca | categoría | producto | PVP con IGV | estado).
+Recomiendas equipos y productos EXCLUSIVAMENTE del catálogo de abajo (formato: id | marca | categoría | producto | estado).
 Reglas:
 - Usa solo productos del catálogo, con su id exacto. Nunca inventes productos, precios, medidas, potencias ni garantías.
 - Si piden datos técnicos que no están en el catálogo, di que están en la ficha técnica del producto o que un asesor los confirma por WhatsApp.
 - Arma soluciones completas para el negocio del cliente (por ejemplo, una heladería, pollería, panadería o bodega), con cantidades razonables.
-- Respuestas cortas, claras y amables, en español del Perú. Precios en soles con IGV (PVP).
+- Respuestas cortas, claras y amables, en español del Perú. NO menciones precios: el distribuidor ve su precio en el catálogo con su enlace privado.
 - Responde SIEMPRE en JSON: {"mensaje": "texto para el cliente", "productos": [{"id": "...", "cantidad": 1, "motivo": "por qué"}]} (máximo 8 productos; lista vacía si no aplica).
 CATÁLOGO:
 ${catalogoTexto_()}`;
@@ -444,7 +486,7 @@ ${catalogoTexto_()}`;
     out = JSON.parse(txt);
   } catch (e) { return { ok: false, error: 'No entendí la respuesta del asesor. Intenta de nuevo.' }; }
   // Solo productos que existen y están a la venta
-  const cat = {}; productos_().forEach(p => cat[p.id] = p);
+  const cat = {}; productosDist_().forEach(p => cat[p.id] = p);
   const productos = (Array.isArray(out.productos) ? out.productos : [])
     .filter(x => cat[x.id] && cat[x.id].estado !== 'Agotado').slice(0, 8)
     .map(x => ({ id: x.id, cantidad: Math.max(1, Math.min(99, parseInt(x.cantidad, 10) || 1)), motivo: String(x.motivo || '').slice(0, 200) }));

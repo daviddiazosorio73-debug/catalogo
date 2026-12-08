@@ -10,7 +10,10 @@ pueden leer y citar:
   feeds/google.tsv   feed Google Merchant Center · feeds/meta.tsv feed Meta (Facebook/Instagram/WhatsApp)
   feeds/productos.json  feed JSON abierto (agentes / ChatGPT cuando aprueben el feed ACP)
   llms.txt           índice en Markdown para modelos de lenguaje
-Solo canal consumidor final (PVP con IGV). Los precios de distribuidor nunca se publican.
+CANAL (variable de entorno):
+  tli (por defecto, este repo) → Tecno Log IA SOLO distribuidores: solo productos con precio distribuidor,
+       SIN ningún precio publicado (ni PVP ni distribuidor), sin feeds de Google/Meta; borra páginas que ya no van.
+  vb  → Virtual Business (otro repo): consumidor final con PVP con IGV y feeds de Google/Meta.
 
 Uso:  python scripts/seo_build.py [archivo.json]   (sin argumento: descarga la API de config.js)
 """
@@ -20,12 +23,14 @@ import json
 import os
 import re
 import sys
+import shutil
 import unicodedata
 import urllib.request
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE = 'https://daviddiazosorio73-debug.github.io/catalogo/'
-MARCA_SITIO = 'Tecno Log IA'
+B2B = os.environ.get('CANAL', 'tli').lower() != 'vb'
+BASE = os.environ.get('SITIO_BASE', 'https://daviddiazosorio73-debug.github.io/catalogo/')
+MARCA_SITIO = os.environ.get('SITIO_MARCA', 'Tecno Log IA')
 SECCIONES = [
     ('Hogar', 'Cocina, menaje y electrodomésticos para casa'),
     ('Tecnología', 'Equipos y accesorios tecnológicos'),
@@ -109,7 +114,7 @@ def pagina(titulo, desc, ruta, cuerpo, jsonld, img='', nivel=1):
 </head><body>
 <header><a class="logo" href="{rel}">{MARCA_SITIO}</a> <nav><a href="{rel}s/">Secciones</a> · <a href="{rel}">Catálogo interactivo</a></nav></header>
 <main>{cuerpo}</main>
-<footer>{MARCA_SITIO} · Perú · Precios en soles con IGV · {HOY_TXT}<br><a href="{rel}proveedores/">¿Eres fabricante o importador? Vende con nosotros</a></footer>
+<footer>{MARCA_SITIO} · Perú · {'Solo distribuidores y mayoristas' if B2B else 'Precios en soles con IGV'} · {HOY_TXT}<br><a href="{rel}proveedores/">¿Eres fabricante o importador? Vende con nosotros</a></footer>
 </body></html>'''
 
 
@@ -158,7 +163,14 @@ def main():
         espejo = set(json.load(open(os.path.join(RAIZ, 'assets/d/index.json'))))
     except Exception:
         espejo = set()
-    ps = [p for p in d.get('productos', []) if p.get('estado') != 'Oculto' and float(p.get('pvp') or 0) > 0]
+    if B2B:   # solo productos con precio distribuidor; ningún precio se publica
+        ps = [p for p in d.get('productos', []) if p.get('estado') != 'Oculto' and p.get('dist') is True]
+        for p in ps:
+            p.pop('pvp', None); p.pop('precio', None)
+    else:
+        ps = [p for p in d.get('productos', []) if p.get('estado') != 'Oculto' and float(p.get('pvp') or 0) > 0]
+    if not ps:
+        raise SystemExit('Sin productos: no se toca nada')
     for p in ps:
         p['_s'] = seccion(p)
         p['_cat'] = p.get('categoria') or 'Otros'
@@ -178,11 +190,14 @@ def main():
         nombre = p.get('nombre') or p['id']
         resumen = (p.get('descripcion') or '').strip() or (
             f"{nombre.rstrip('. ')}{', marca ' + marca if marca else ''}. Categoría {cat} ({s}).")
-        desc = f"{nombre} · {money(p['pvp'])} con IGV · {disp[1]} · Envío a todo el Perú. {resumen}"[:300]
+        desc = (f"{nombre} · Para distribuidores y mayoristas · {disp[1]} · Envío a todo el Perú. {resumen}" if B2B else
+                f"{nombre} · {money(p['pvp'])} con IGV · {disp[1]} · Envío a todo el Perú. {resumen}")[:300]
         m_html, m_ld = migas([('Inicio', ''), (s, sec_r), (cat, cat_r), (nombre, None)], 2)
-        txt_wa = f"Hola {MARCA_SITIO}, quiero cotizar: {nombre} (código {p.get('codigo') or p['id']})."
+        txt_wa = (f"Hola {MARCA_SITIO}, soy distribuidor/mayorista y quiero mi enlace de precios. Me interesa: {nombre} (código {p.get('codigo') or p['id']}). Mi RUC es: " if B2B else
+                  f"Hola {MARCA_SITIO}, quiero cotizar: {nombre} (código {p.get('codigo') or p['id']}).")
         filas = [('Código', p.get('codigo') or p['id']), ('Marca', marca), ('Sección', s), ('Categoría', cat),
-                 ('Precio (PVP con IGV)', money(p['pvp'])), ('Disponibilidad', disp[1]),
+                 ('Precio', 'Solo distribuidores y mayoristas (enlace privado)') if B2B else ('Precio (PVP con IGV)', money(p['pvp'])),
+                 ('Disponibilidad', disp[1]),
                  ('Ideal para', p.get('ideal') or ''), ('Precios de', HOY_TXT)]
         comp = [c for c in (p.get('complementos') or []) if c]
         cuerpo = f'''{m_html}
@@ -191,38 +206,43 @@ def main():
 {f'<img src="{e(p["_img"])}" alt="{e(nombre)}" width="600" height="600" loading="eager">' if p['_img'] else ''}
 <p class="resumen"><strong>En resumen:</strong> {e(resumen)}{' Ideal para: ' + e(p.get('ideal')) if p.get('ideal') else ''}</p>
 <table class="ficha">{''.join(f'<tr><th>{e(k)}</th><td>{e(v)}</td></tr>' for k, v in filas if v)}</table>
-<p class="cta"><a class="btn" href="https://wa.me/{wa}?text={urllib.request.quote(txt_wa)}">Cotizar por WhatsApp</a>
+<p class="cta"><a class="btn" href="https://wa.me/{wa}?text={urllib.request.quote(txt_wa)}">{'Pide tu enlace de precios por WhatsApp' if B2B else 'Cotizar por WhatsApp'}</a>
 <a class="btn ghost" href="../../?p={urllib.request.quote(p['id'])}">Ver fotos y agregar al pedido</a></p>
 {f'<p>Se complementa con: ' + ' · '.join(e(c) for c in comp) + '</p>' if comp else ''}
 <p>Más en <a href="../../{cat_r}">{e(cat)}</a> y <a href="../../{sec_r}">{e(s)}</a>.</p>
 </article>'''
-        offer = {'@type': 'Offer', 'price': f"{float(p['pvp']):.2f}", 'priceCurrency': 'PEN',
+        offer = {'@type': 'Offer', 'price': f"{float(p.get('pvp') or 0):.2f}", 'priceCurrency': 'PEN',
                  'availability': 'https://schema.org/' + disp[0], 'itemCondition': 'https://schema.org/NewCondition',
                  'url': BASE + p['_url'], 'seller': {'@type': 'Organization', 'name': MARCA_SITIO},
                  'areaServed': 'PE'}
         prod = {'@context': 'https://schema.org', '@type': 'Product', 'name': nombre, 'sku': p['id'],
                 'mpn': p.get('codigo') or p['id'], 'description': resumen, 'category': f'{s} > {cat}',
-                'url': BASE + p['_url'], 'offers': offer}
+                'url': BASE + p['_url']}
+        if not B2B:
+            prod['offers'] = offer
         if marca:
             prod['brand'] = {'@type': 'Brand', 'name': marca}
         if p['_img']:
             prod['image'] = [p['_img']]
-        c_ = escribir(p['_url'] + 'index.html', pagina(f"{nombre} | {money(p['pvp'])} | {MARCA_SITIO} Perú", desc,
+        c_ = escribir(p['_url'] + 'index.html', pagina(f"{nombre} | {'Distribuidores' if B2B else money(p['pvp'])} | {MARCA_SITIO} Perú", desc,
                                                    p['_url'], cuerpo, [prod, m_ld], p['_img'], 2))
         urls.append((p['_url'], fecha(p['_url'], c_, hoy)))
 
     # ---------- Secciones y subcategorías ----------
     def tabla(lista, nivel):
         rel = '../' * nivel
-        return ('<table class="lista"><tr><th>Producto</th><th>Marca</th><th>Precio con IGV</th><th>Estado</th></tr>' +
+        return ('<table class="lista"><tr><th>Producto</th><th>Marca</th>' + ('' if B2B else '<th>Precio con IGV</th>') + '<th>Estado</th></tr>' +
                 ''.join(f'<tr><td><a href="{rel}{x["_url"]}">{e(x.get("nombre"))}</a></td><td>{e(x.get("marca"))}</td>'
-                        f'<td>{money(x["pvp"])}</td><td>{DISP.get(x.get("estado"), DISP["Activo"])[1]}</td></tr>' for x in lista) +
+                        + ('' if B2B else f'<td>{money(x["pvp"])}</td>') + f'<td>{DISP.get(x.get("estado"), DISP["Activo"])[1]}</td></tr>' for x in lista) +
                 '</table>')
 
     def hechos(lista):
-        precios = sorted(float(x['pvp']) for x in lista)
         marcas = sorted({x.get('marca') for x in lista if x.get('marca')})
         disp = sum(1 for x in lista if x.get('estado') == 'Activo')
+        if B2B:
+            return (f"{len(lista)} modelo{'s' if len(lista) != 1 else ''}{' de ' + ', '.join(marcas[:6]) if marcas else ''}; "
+                    f"{disp} disponible{'s' if disp != 1 else ''}. Precios solo para distribuidores y mayoristas (enlace privado).")
+        precios = sorted(float(x['pvp']) for x in lista)
         return (f"{len(lista)} modelo{'s' if len(lista) != 1 else ''}"
                 f"{' de ' + ', '.join(marcas[:6]) if marcas else ''}, desde {money(precios[0])} hasta {money(precios[-1])} "
                 f"(PVP con IGV); {disp} disponible{'s' if disp != 1 else ''}. Precios de {HOY_TXT}.")
@@ -244,26 +264,27 @@ def main():
                   '</ul>')
         il = {'@context': 'https://schema.org', '@type': 'CollectionPage', 'name': s, 'url': BASE + sr,
               'about': txt, 'isPartOf': {'@type': 'WebSite', 'name': MARCA_SITIO, 'url': BASE}}
-        c_ = escribir(sr + 'index.html', pagina(f'{s}: {len(ls)} productos con precio en soles | {MARCA_SITIO}',
+        c_ = escribir(sr + 'index.html', pagina(f'{s}: {len(ls)} productos {"para distribuidores" if B2B else "con precio en soles"} | {MARCA_SITIO}',
                                            f'{txt}. {hechos(ls)}'[:300], sr, cuerpo, [il, m_ld], '', 2))
         urls.append((sr, fecha(sr, c_, hoy)))
         for c, v in cats.items():
-            v.sort(key=lambda x: (x.get('estado') != 'Activo', float(x['pvp'])))
+            v.sort(key=lambda x: (x.get('estado') != 'Activo', 0 if B2B else float(x['pvp']), x.get('nombre') or ''))
             cr = sr + slug(c) + '/'
             m_html, m_ld = migas([('Inicio', ''), ('Secciones', 's/'), (s, sr), (c, None)], 3)
-            cuerpo = (f'{m_html}<h1>{e(c)}: precios en Perú ({hoy.strftime("%m/%Y")})</h1>'
+            cuerpo = (f'{m_html}<h1>{e(c)}: {"para distribuidores en Perú" if B2B else "precios en Perú"} ({hoy.strftime("%m/%Y")})</h1>'
                       f'<p class="resumen"><strong>En resumen:</strong> {e(hechos(v))}</p>{tabla(v, 3)}')
             il = {'@context': 'https://schema.org', '@type': 'ItemList', 'name': c, 'numberOfItems': len(v),
                   'itemListElement': [{'@type': 'ListItem', 'position': i + 1, 'url': BASE + x['_url'], 'name': x.get('nombre')}
                                       for i, x in enumerate(v)]}
-            c_ = escribir(cr + 'index.html', pagina(f'{c} – precios {hoy.strftime("%m/%Y")} | {MARCA_SITIO} Perú',
+            c_ = escribir(cr + 'index.html', pagina(f'{c} – {"distribuidores" if B2B else "precios"} {hoy.strftime("%m/%Y")} | {MARCA_SITIO} Perú',
                                                f'{c} en Perú: {hechos(v)}'[:300], cr, cuerpo, [il, m_ld],
                                                v[0]['_img'], 3))
             urls.append((cr, fecha(cr, c_, hoy)))
 
     m_html, m_ld = migas([('Inicio', ''), ('Secciones', None)], 1)
-    cuerpo = (f'{m_html}<h1>Secciones del catálogo {MARCA_SITIO}</h1><p class="resumen">{len(ps)} productos con precio al '
-              f'público en soles (IGV incluido), organizados en 4 secciones. Precios de {HOY_TXT}.</p>' +
+    intro = (f'{len(ps)} productos para distribuidores y mayoristas (precios con enlace privado), organizados por sección. {HOY_TXT}.'
+             if B2B else f'{len(ps)} productos con precio al público en soles (IGV incluido), organizados en 4 secciones. Precios de {HOY_TXT}.')
+    cuerpo = (f'{m_html}<h1>Secciones del catálogo {MARCA_SITIO}</h1><p class="resumen">{intro}</p>' +
               ''.join(f'<h2>{"<a href=" + chr(34) + slug(s) + "/" + chr(34) + ">" + e(s) + "</a>" if n else e(s) + " (próximamente)"}</h2>'
                       f'<p>{e(t)}</p>' + ('<ul class="cats">' + ''.join(
                           f'<li><a href="{slug(s)}/{slug(c)}/">{e(c)}</a> <small>{len(v)}</small></li>' for c, v in sorted(cs.items())) + '</ul>' if n else '')
@@ -271,7 +292,7 @@ def main():
     web = {'@context': 'https://schema.org', '@type': 'WebSite', 'name': MARCA_SITIO, 'url': BASE, 'inLanguage': 'es-PE',
            'publisher': org}
     c_ = escribir('s/index.html', pagina(f'Secciones: Hogar, Tecnología, Industria y Emprendedores | {MARCA_SITIO}',
-                                    f'Catálogo {MARCA_SITIO}: {len(ps)} productos con precio en soles. Hogar, Industria, Emprendedores y Tecnología.',
+                                    (f'Catálogo {MARCA_SITIO} solo para distribuidores y mayoristas: {len(ps)} productos.' if B2B else f'Catálogo {MARCA_SITIO}: {len(ps)} productos con precio en soles. Hogar, Industria, Emprendedores y Tecnología.'),
                                     's/', cuerpo, [web, {'@context': 'https://schema.org', **org}, m_ld], '', 1))
     urls.append(('s/', fecha('s/', c_, hoy)))
 
@@ -291,34 +312,59 @@ def main():
         nombre = p.get('nombre') or p['id']
         descr = (p.get('descripcion') or '').strip() or f"{nombre.rstrip('. ')}. {('Ideal para: ' + p['ideal']) if p.get('ideal') else ''}"
         filas.append('\t'.join(lim(x) for x in [
-            p['id'], nombre[:150], descr[:5000], BASE + p['_url'], p['_img'], disp[2], f"{float(p['pvp']):.2f} PEN",
+            p['id'], nombre[:150], descr[:5000], BASE + p['_url'], p['_img'], disp[2], f"{float(p.get('pvp') or 0):.2f} PEN",
             p.get('marca') or MARCA_SITIO, 'new', f"{p['_s']} > {p['_cat']}", 'no', p.get('codigo') or p['id']]))
         abiertos.append({'id': p['id'], 'titulo': nombre, 'marca': p.get('marca') or '', 'seccion': p['_s'],
-                         'categoria': p['_cat'], 'precio_pen_con_igv': round(float(p['pvp']), 2),
+                         'categoria': p['_cat'], 'precio_pen_con_igv': round(float(p.get('pvp') or 0), 2),
                          'disponibilidad': disp[1], 'ideal_para': p.get('ideal') or '', 'url': BASE + p['_url'],
                          'imagen': p['_img']})
+    if B2B:   # sin precios públicos: no hay feeds de Google/Meta; feed JSON sin precio
+        for x in ('feeds/google.tsv', 'feeds/meta.tsv'):
+            if os.path.exists(os.path.join(RAIZ, x)):
+                os.remove(os.path.join(RAIZ, x))
+        for a in abiertos:
+            a.pop('precio_pen_con_igv', None)
+            a['precio'] = 'Solo distribuidores y mayoristas (enlace privado por WhatsApp +' + wa + ')'
     # Google y Meta exigen foto: sin foto no se envía
     con_foto = [filas[0]] + [r for r in filas[1:] if r.split('\t')[4]]
-    escribir('feeds/google.tsv', '\n'.join(con_foto) + '\n')
+    if not B2B:
+        escribir('feeds/google.tsv', '\n'.join(con_foto) + '\n')
     meta_disp = {'in_stock': 'in stock', 'out_of_stock': 'out of stock', 'backorder': 'available for order'}
     meta = [filas[0]] + ['\t'.join(c if i != 5 else meta_disp.get(c, c) for i, c in enumerate(r.split('\t')))
                          for r in con_foto[1:]]
-    escribir('feeds/meta.tsv', '\n'.join(meta) + '\n')
+    if not B2B:
+        escribir('feeds/meta.tsv', '\n'.join(meta) + '\n')
     escribir('feeds/productos.json', json.dumps({'vendedor': MARCA_SITIO, 'pais': 'PE', 'moneda': 'PEN',
                                                  'actualizado': hoy.isoformat(), 'productos': abiertos},
                                                 ensure_ascii=False, separators=(',', ':')))
 
     # ---------- llms.txt ----------
     llm = [f'# {MARCA_SITIO}', '',
-           f'> Catálogo peruano de equipamiento para hogar, industria y emprendedores. {len(ps)} productos con precio al '
-           f'público en soles (IGV incluido). Cotización por WhatsApp +{wa}. Actualizado {hoy.isoformat()}.', '',
+           (f'> Catálogo peruano SOLO para distribuidores y mayoristas. {len(ps)} productos. Los precios se ven con un enlace '
+            f'privado que se pide por WhatsApp +{wa}. Actualizado {hoy.isoformat()}.' if B2B else
+            f'> Catálogo peruano de equipamiento para hogar, industria y emprendedores. {len(ps)} productos con precio al '
+            f'público en soles (IGV incluido). Cotización por WhatsApp +{wa}. Actualizado {hoy.isoformat()}.'), '',
            '## Secciones']
     for s, t, sr, n, cs in hub:
         if n:
             llm.append(f'- [{s}]({BASE}{sr}): {t}. {n} productos.')
-    llm += ['', '## Datos', f'- [Feed de productos (JSON)]({BASE}feeds/productos.json): precio, disponibilidad y URL de cada producto.',
+    llm += ['', '## Datos', f'- [Feed de productos (JSON)]({BASE}feeds/productos.json): ' + ('disponibilidad y URL de cada producto (sin precios).' if B2B else 'precio, disponibilidad y URL de cada producto.'),
             f'- [Sitemap]({BASE}sitemap.xml)', '']
     escribir('llms.txt', '\n'.join(llm))
+
+    # ---------- Limpieza: páginas que ya no corresponden a este canal ----------
+    vivas = {u for u, _ in urls}
+    borradas = 0
+    for raiz in ('p', 's'):
+        base = os.path.join(RAIZ, raiz)
+        for dp, dn, fn in os.walk(base, topdown=False):
+            rel = os.path.relpath(dp, RAIZ).replace(os.sep, '/') + '/'
+            if 'index.html' in fn and rel not in vivas:
+                os.remove(os.path.join(dp, 'index.html')); borradas += 1
+            if os.path.isdir(dp) and not os.listdir(dp):
+                os.rmdir(dp)
+    if borradas:
+        print(f'Limpieza: {borradas} páginas retiradas')
     print(f'SEO OK · {len(ps)} productos · {len(urls)} URLs')
 
 
