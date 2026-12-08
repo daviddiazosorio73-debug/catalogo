@@ -2,7 +2,7 @@
  * Precios de distribuidor solo con enlace privado (?k=CLAVE, se guarda en el equipo). Sin clave: sin precios.
  * Datos: API de Google Apps Script (config.js → api) o, si no hay API, data/productos.json.
  * Vistas: inicio (ofertas, marcas, categorías), resultados, producto (uno a la vez),
- * presentación (play), carrito, cotización (PDF + WhatsApp) y orden de compra con firma.
+ * presentación (play), carrito, cotización (PDF + WhatsApp) y orden de compra (conformidad por casilla, sin firma).
  */
 (() => {
   'use strict';
@@ -511,8 +511,6 @@
         <label class="full">Dirección de entrega *<input name="direccion" required value="${esc(c.direccion || '')}"></label>
         <label>Ciudad / distrito *<input name="ciudad" required value="${esc(c.ciudad || '')}"></label>
         <label>Notas (opcional)<input name="notas" placeholder="Horario, referencia, forma de pago…"></label>
-        <label class="full">Firma de conformidad * <canvas class="firma" id="firma"></canvas>
-          <span><button type="button" class="pill" id="limpiar">Borrar firma</button></span></label>
         <label class="full" style="flex-direction:row;gap:10px;align-items:flex-start;color:var(--ink);font-weight:500">
           <input type="checkbox" name="acepto" style="width:22px;height:22px" required>
           Confirmo mi pedido. Los precios incluyen IGV y están sujetos a stock y a la confirmación de Tecno Log IA.</label>
@@ -520,10 +518,8 @@
         <p id="comsg" class="meta"></p></div>
       </form></div>`;
     $('#co').hidden = false; document.body.style.overflow = 'hidden';
-    prepararFirma();
     const ruc = $('#fo [name=ruc]');
     ruc.addEventListener('input', () => { ruc.value = ruc.value.replace(/\D/g, ''); if (ruc.value.length === 11) consultarRuc(ruc.value); });
-    $('#limpiar').onclick = () => { limpiarFirma(); };
     $('#fo').onsubmit = enviarOrden;
   }
   async function consultarRuc(ruc) {
@@ -565,7 +561,6 @@
     if (faltan.length) { msg.textContent = 'Completa los campos marcados con *.'; msg.className = 'err'; return; }
     if (!/^(10|15|17|20)\d{9}$/.test(d.ruc)) { msg.textContent = 'El RUC debe tener 11 dígitos.'; msg.className = 'err'; return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) { msg.textContent = 'Revisa tu correo.'; msg.className = 'err'; return; }
-    if (firma.vacia) { msg.textContent = 'Firma en el recuadro para confirmar.'; msg.className = 'err'; return; }
     if (!d.acepto) { msg.textContent = 'Marca la casilla de confirmación.'; msg.className = 'err'; return; }
     store.set('tli_cliente', Object.assign(cliente(), { ruc: d.ruc, razon: d.razon, contacto: d.contacto, celular: d.celular, email: d.email, direccion: d.direccion, ciudad: d.ciudad }));
     if (!CFG.api) { msg.textContent = 'La app aún no está conectada al sistema de órdenes. Escríbenos por WhatsApp.'; msg.className = 'err'; return; }
@@ -573,7 +568,7 @@
     const payload = {
       accion: 'orden', ...d, k: clave(), origen: origen(), sesion: SES,
       items: Object.entries(S.cart).map(([id, cantidad]) => ({ id, cantidad })),
-      firma: $('#firma').toDataURL('image/png'),
+      acepto: true,   // conformidad por casilla (sin firma dibujada)
     };
     try {
       const r = await (await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })).json();

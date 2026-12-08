@@ -7,7 +7,7 @@
  *  GET  ?accion=productos        → configuración + productos visibles (lee la base maestra)
  *  GET  ?accion=ruc&ruc=20xxxxxx → datos públicos del cliente (razón social, dirección, ciudad)
  *  POST {accion:'cotizacion', ...} → cliente nuevo a «Clientes» (Etapa «Nuevo») o nota al existente + lista «Hoy»
- *  POST {accion:'orden', ...}    → registra la orden, genera el PDF con la firma, lo envía por correo y lo pone en tu lista «Hoy»
+ *  POST {accion:'orden', ...}    → registra la orden, genera el PDF (conformidad por casilla, sin firma dibujada), lo envía por correo y lo pone en tu lista «Hoy»
  *  POST {accion:'carrito', ...}  → guarda el carrito del cliente identificado (para carritos abandonados)
  *  POST {accion:'eventos', ...}  → búsquedas, productos vistos y agregados (métricas)
  *  POST {accion:'prov_…', k, ...} → Portal de proveedores (ver Portal_Proveedores.gs)
@@ -197,7 +197,8 @@ function registrarOrden_(d) {
     const ruc = String(d.ruc || '').replace(/\D/g, '');
     if (!/^(10|15|17|20)\d{9}$/.test(ruc)) return { ok: false, error: 'RUC no válido' };
     if (!d.razon || !d.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return { ok: false, error: 'Faltan datos del cliente' };
-    if (!d.firma || String(d.firma).indexOf('data:image/png;base64,') !== 0) return { ok: false, error: 'Falta la firma' };
+    if (!d.acepto) return { ok: false, error: 'Marca la casilla de confirmación' };
+    const conFirma = !!d.firma && String(d.firma).indexOf('data:image/png;base64,') === 0;   // opcional
     if (!Array.isArray(d.items) || !d.items.length) return { ok: false, error: 'El carrito está vacío' };
     if (!accesoDist_(d.k)) return { ok: false, error: 'La orden requiere tu enlace de distribuidor. Pídelo por WhatsApp.' };
 
@@ -230,9 +231,12 @@ function registrarOrden_(d) {
 
     // Firma
     const carpeta = carpeta_();
-    const firmaBlob = Utilities.newBlob(Utilities.base64Decode(d.firma.split(',')[1]), 'image/png', numero + '_firma.png');
-    const firmaFile = carpeta.createFile(firmaBlob);
-    const firmaReg = registrarFirma_(ss, ruc, d.razon, d.contacto, numero, firmaFile.getUrl(), d.firma);
+    let firmaUrl = '', firmaReg = { version: 'Conformidad por casilla' };
+    if (conFirma) {
+      const firmaFile = carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.firma.split(',')[1]), 'image/png', numero + '_firma.png'));
+      firmaUrl = firmaFile.getUrl();
+      firmaReg = registrarFirma_(ss, ruc, d.razon, d.contacto, numero, firmaUrl, d.firma);
+    }
 
     // PDF de la orden
     const money = n => 'S/ ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -258,15 +262,15 @@ function registrarOrden_(d) {
       <tr class="tot"><td colspan="6" class="r">IGV (18%)</td><td class="r">${money(igv)}</td></tr>
       <tr class="tot"><td colspan="6" class="r"><b>TOTAL</b></td><td class="r"><b>${money(total)}</b></td></tr></table>
       <p class="muted">Precios en soles, incluyen IGV (${esc_(cfg.precios)} · ${esc_(cfg.vigencia)}). Sujetos a stock y confirmación de ${esc_(cfg.nombre)}. Los productos marcados como «próximo ingreso» se despachan a su llegada.</p>
-      <table style="width:100%;margin-top:30px"><tr><td style="border:none;vertical-align:bottom" class="muted">Firmado electrónicamente en ${esc_(cfg.nombre)} el ${fecha}.<br>Registro de firma: ${firmaReg.version}</td>
-      <td style="border:none;width:320px"><div class="firma"><img src="${d.firma}"><div class="linea"><b>${esc_(d.contacto || d.razon)}</b><br>${esc_(d.razon)} · RUC ${ruc}<br>Firma del cliente · conformidad de la orden</div></div></td></tr></table>
+      <table style="width:100%;margin-top:30px"><tr><td style="border:none;vertical-align:bottom" class="muted">${conFirma ? 'Firmado' : 'Confirmado'} electrónicamente en ${esc_(cfg.nombre)} el ${fecha}.<br>${conFirma ? 'Registro de firma: ' + firmaReg.version : 'El cliente marcó la casilla «Confirmo mi pedido».'}</td>
+      <td style="border:none;width:320px"><div class="firma">${conFirma ? '<img src="' + d.firma + '">' : ''}<div class="linea"><b>${esc_(d.contacto || d.razon)}</b><br>${esc_(d.razon)} · RUC ${ruc}<br>${conFirma ? 'Firma del cliente' : 'Conformidad del cliente'} · orden de compra</div></div></td></tr></table>
     </body></html>`;
     const pdf = Utilities.newBlob(html, 'text/html', numero + '.html').getAs('application/pdf').setName(numero + ' - ' + d.razon + '.pdf');
     const pdfFile = carpeta.createFile(pdf);
 
     // Registro
     shPed.appendRow([numero, fecha, d.razon, "'" + ruc, d.email, "'" + d.celular, d.direccion, d.ciudad,
-      lineas.map(l => l.codigo + ' × ' + l.cantidad).join(' | '), total, firmaFile.getUrl(), pdfFile.getUrl(), 'Nuevo',
+      lineas.map(l => l.codigo + ' × ' + l.cantidad).join(' | '), total, firmaUrl, pdfFile.getUrl(), 'Nuevo',
       [cli.encontrado ? 'Cliente ' + cli.idCliente : 'CLIENTE NUEVO', d.origen ? 'origen: ' + d.origen : '', d.notas || ''].filter(Boolean).join(' · ')]);
 
     // A tu lista «Hoy» (prioridad 0) y el carrito queda como convertido
