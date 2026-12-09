@@ -1,4 +1,4 @@
-// Tecno Log IA · Portal de proveedores (navegador). Backend: backend/Portal_Proveedores.gs
+// Vendemos por ti · Portal de proveedores (navegador). Backend: backend/Portal_Proveedores.gs
 (() => {
   const API = (window.CATALOGO_CONFIG || {}).api;
   const K = new URLSearchParams(location.search).get('k') || '';
@@ -175,9 +175,27 @@
     const f = $('#fDat'); ['contacto', 'telefono', 'correo', 'ruc', 'rubro', 'condiciones'].forEach(n => { if (!f[n].value) f[n].value = perfil[n] || ''; });
     $('#kpis').innerHTML = [['Catálogo', perfil.ultCatalogo || 'pendiente'], ['Imágenes', perfil.imagenes || 0],
       ['Stock (' + (perfil.modoStock || 'sin definir') + ')', perfil.ultImport || 'pendiente']].map(k => `<div class="kpi">${esc(k[0])}<b>${esc(k[1])}</b></div>`).join('');
+    // Avance del perfil (efecto de meta cercana: se completa lo que se ve casi listo)
+    const pasos = [['📘 Catálogo con precios', !!perfil.ultCatalogo], ['🖼️ Imágenes', (perfil.imagenes || 0) > 0],
+      ['📦 Stock', !!perfil.ultImport || perfil.modoStock === 'Automático'], ['✉️ Datos de venta', !!perfil.correo]];
+    const hechos = pasos.filter(x => x[1]).length, pct = Math.round(hechos / pasos.length * 100), falta = pasos.find(x => !x[1]);
+    $('#avance').innerHTML = `<div class="top"><div><b>Su perfil de proveedor</b><div class="note">Con el perfil completo publicamos más rápido.</div></div><div class="pct">${pct} %</div></div>
+      <div class="bar"><i style="width:0"></i></div><div class="chk">${pasos.map(x => `<div class="${x[1] ? 'ok' : ''}">${x[1] ? '✓' : '○'} ${esc(x[0])}</div>`).join('')}</div>
+      <div class="sig">${falta ? 'Siguiente paso: <b>' + esc(falta[0]) + '</b>' : '✅ ¡Perfil completo! Revisamos su catálogo y le escribimos para acordar precios y condiciones.'}</div>`;
+    setTimeout(() => { const i = document.querySelector('#avance .bar i'); if (i) i.style.width = pct + '%'; }, 60);
     if (perfil.modoStock === 'Automático') { $('[data-tab=stB]').click(); $('#stUrl').value = perfil.hojaStock; }
     $('#hist').innerHTML = (perfil.cargas || []).filter(c => !/^(Lector PDF|PDF en cola)$/.test(c.tipo)).map(c => `<tr><td>${esc(c.fecha)}</td><td><b>${esc(c.tipo)}</b></td><td>${esc(c.detalle || c.archivo)}</td><td>${c.filas ? esc(c.filas) + ' filas' : ''}</td></tr>`).join('') || '<tr><td>Aún no hay envíos.</td></tr>';
   }
+
+  // Plantilla Excel (menos fricción: columnas que el portal reconoce solo)
+  document.addEventListener('click', e => {
+    if (e.target.id !== 'plantilla') return; e.preventDefault();
+    if (!window.XLSX) return alert('Espere un segundo y vuelva a intentar.');
+    const ws = XLSX.utils.aoa_to_sheet([['Modelo', 'Descripción', 'Marca', 'Categoría', 'Precio', 'Stock'],
+      ['ABC-123', 'Licuadora 1,5 L 600 W, vaso de vidrio', 'SuMarca', 'Licuadoras', 189.9, 25]]);
+    ws['!cols'] = [{ wch: 14 }, { wch: 44 }, { wch: 14 }, { wch: 18 }, { wch: 10 }, { wch: 8 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Catálogo'); XLSX.writeFile(wb, 'Plantilla_catalogo_proveedor.xlsx');
+  });
 
   // ---------- inicio ----------
   if (!API) { $('#mErr').textContent = 'Portal sin conexión (falta la API).'; return; }

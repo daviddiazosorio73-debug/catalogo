@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Portal de Proveedores · Tecno Log IA</title>
+<title>Vendemos por ti · Portal de proveedores</title>
 <meta name="robots" content="noindex,nofollow">
-<meta name="description" content="Portal privado para proveedores de Tecno Log IA: catálogo con precios, imágenes, stock y datos de venta.">
+<meta name="description" content="Vendemos por ti: portal privado para proveedores. Suba su catálogo con precios, imágenes, stock y datos de venta; nosotros lo vendemos en todo el Perú.">
 <link rel="icon" href="../assets/icon-32.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,20 +39,46 @@ label{font-size:13px;color:var(--mute);display:block;margin:8px 0 3px}
 .hero{background:#fff;border-radius:var(--r);box-shadow:var(--sh);padding:22px;margin-bottom:16px}.hero h2{margin:0 0 6px}
 ul.ben{margin:8px 0 0;padding-left:18px;color:var(--mute);font-size:14px}ul.ben li{margin:4px 0}
 .hp{position:absolute;left:-5000px}
+/* ===== Toque de nuestras apps (2026) ===== */
+:root{--r:20px;--sh:0 10px 30px rgba(21,24,35,.10),0 2px 6px rgba(21,24,35,.05)}
+body{background:linear-gradient(180deg,#f1f3f6 0,#eef0f5 400px)}
+header{background:radial-gradient(ellipse at 15% 0%,#3a3f55 0%,#1d2030 50%,#0d0f17 100%);padding:22px 20px 26px}
+.marca{font-weight:700;font-size:28px;letter-spacing:.3px;line-height:1}
+.marca:after{content:'';display:block;width:120px;height:7px;border-radius:4px;margin-top:6px;background:linear-gradient(90deg,#FFD24A,#F97316 50%,#14b8a6)}
+header h1{font-size:15px;color:#cfd3de;font-weight:500;margin-top:4px}
+.card,.hero,.kpi{border-radius:var(--r)}
+.card{transition:box-shadow .2s}.card:hover{box-shadow:0 18px 40px rgba(21,24,35,.14)}
+.hero{background:radial-gradient(ellipse at 85% 10%,#ffe58a 0%,#f2c94c 30%,#fff 62%);}
+.hero h2{font-size:26px;line-height:1.1}
+.pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}@media(max-width:700px){.pasos{grid-template-columns:1fr}}
+.pasos div{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;font-size:14px}.pasos b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#151823;color:#FFD24A;margin-right:6px}
+.drop{border-radius:16px;background:#fafbfc}.drop:hover{border-color:#151823;background:#fff}
+.drop.on{border-color:#14b8a6;background:#e6fbf7;transform:scale(1.01)}
+.btn{border-radius:12px;background:#151823}.btn:not(.alt):hover{background:#2a2e3d}
+.btn.oro{background:linear-gradient(180deg,#FFE58A,#FFC21A);color:#151823}
+.avance{background:#fff;border-radius:var(--r);box-shadow:var(--sh);padding:16px 18px;margin-bottom:16px}
+.avance .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.avance .pct{font-size:28px;font-weight:700}
+.avance .bar{height:12px;margin:10px 0}.avance .bar i{background:linear-gradient(90deg,#FFD24A,#F97316 50%,#14b8a6);transition:width .8s}
+.chk{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}@media(max-width:700px){.chk{grid-template-columns:1fr 1fr}}
+.chk div{border-radius:12px;padding:10px;font-size:13px;font-weight:600;background:#f4f5f8;color:var(--mute)}.chk div.ok{background:#e6fbf7;color:#0f766e}
+.sig{font-size:14px;margin-top:10px}.sig b{color:#151823}
+.ok-anim{animation:pop .5s}@keyframes pop{40%{transform:scale(1.06)}}
 </style>
 </head>
 <body>
-<header><div class="in"><img src="../assets/logo-wordmark.png" alt="Tecno Log IA" onerror="this.remove()"><div><h1>Portal de Proveedores</h1><small id="sub">Solo para proveedores autorizados</small></div></div></header>
+<header><div class="in"><div><div class="marca">Vendemos por ti</div><h1>Portal de proveedores</h1><small id="sub">Solo para proveedores autorizados</small></div></div></header>
 <main>
   <!-- Sin enlace: presentación + solicitud -->
   <section id="publico" hidden>
     <div class="hero">
-      <h2>Venda más a distribuidores y mayoristas de todo el Perú</h2>
-      <p class="t">Tecno Log IA es un canal multimarca B2B: publicamos su catálogo, lo promovemos y le traemos pedidos de distribuidores. Usted sube su información aquí, en minutos.</p>
+      <h2>Venda más en todo el Perú, sin aumentar su equipo de ventas</h2>
+      <p class="t">Publicamos su catálogo en nuestros canales de venta digitales, lo promovemos todos los días y le enviamos pedidos listos para facturar y despachar. Usted sube su información aquí, en minutos.</p>
+      <div class="pasos"><div><b>1</b>Suba su catálogo, imágenes y stock.</div><div><b>2</b>Acordamos precios y condiciones con usted.</div><div><b>3</b>Publicamos y le enviamos pedidos.</div></div>
       <ul class="ben">
-        <li>Catálogo web con fichas optimizadas para Google y para asistentes de IA.</li>
-        <li>Llamadas y seguimiento a nuestra base de distribuidores, de lunes a jueves.</li>
-        <li>Pedidos con orden de compra firmada y datos completos para facturar y despachar.</li>
+        <li>Fichas optimizadas para Google y para asistentes de IA, y videos cortos diarios en redes.</li>
+        <li>Seguimiento comercial a nuestra cartera de compradores en todo el país.</li>
+        <li>Órdenes de compra con datos completos para facturar y despachar. Publicar es voluntario y sin costo.</li>
       </ul>
     </div>
     <div class="card" style="max-width:640px">
@@ -70,11 +96,12 @@ ul.ben{margin:8px 0 0;padding-left:18px;color:var(--mute);font-size:14px}ul.ben 
 
   <!-- Con enlace: portal -->
   <section id="privado" hidden>
+    <div class="avance" id="avance"></div>
     <div class="kpis" id="kpis"></div>
     <div class="grid">
       <div class="card">
         <h2>📘 Catálogo con precios</h2>
-        <p class="t">Sus precios para Tecno Log IA. Excel, CSV o PDF: todo se lee al instante (el PDF, con IA).</p>
+        <p class="t">Sus precios para nosotros (costo). Excel, CSV o PDF: todo se lee al instante (el PDF, con IA). <a href="#" id="plantilla">⬇ Descargar plantilla Excel</a></p>
         <div class="drop" data-for="cat"><b>Arrastre y suelte</b> su archivo aquí<br>o haga clic para elegirlo<br><small>.xlsx · .xls · .csv · .pdf</small></div>
         <input type="file" id="cat" accept=".xlsx,.xls,.csv,.pdf" hidden>
         <div id="catMap" hidden>
@@ -139,6 +166,6 @@ ul.ben{margin:8px 0 0;padding-left:18px;color:var(--mute);font-size:14px}ul.ben 
 </main>
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-<script src="portal.js?v=20261206e" defer></script>
+<script src="portal.js?v=20261209a" defer></script>
 </body>
 </html>

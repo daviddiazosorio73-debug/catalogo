@@ -14,12 +14,36 @@
  *   «Resultado catálogo»           lo escribe el script (qué hizo y cuándo)
  *
  * En «Catálogo proveedores» puedes corregir cualquier precio en «PVP final (S/)»: manda sobre el propuesto.
+ *
+ * DESTINO (orden del Fundador, 9-dic-2026: «nosotros decidimos a qué app van los productos, después de negociar»):
+ *   «Destino por defecto» del proveedor y «Destino» por producto (manda el del producto):
+ *     Consumidor  → app de consumidor final, a PVP (columna H de Productos)
+ *     Distribuidor → catálogo de distribuidores, a precio distribuidor (columna W)
+ *     Ambos       → las dos apps, cada una con su precio
+ *   Sin destino = Consumidor (como hasta hoy). El proveedor nunca ve el destino ni los precios de venta.
+ *   «Margen distribuidor %» (opcional) propone el precio distribuidor = costo con IGV × (1 + %);
+ *   «Precio distribuidor final (S/)» manda sobre el propuesto. Sin precio distribuidor no se publica en Distribuidor.
  * Para que un producto NO se publique, pon su Estado en «No publicar».
  * Al publicar: producto nuevo → fila nueva en «Productos» (con fotos de su carpeta «Imágenes» si el nombre del
  * archivo empieza con el modelo); producto que ya existe → solo se actualiza su PVP. Teléfonos y correos nunca pasan.
  */
-const PP_COLS_PROV = ['Modo de precio', 'Margen %', 'Tipo de cambio (S/ por USD)', 'Acción catálogo', 'Resultado catálogo'];
-const PP_COLS_CAT = ['PVP propuesto (S/)', 'PVP final (S/)', 'Publicado'];
+const PP_COLS_PROV = ['Modo de precio', 'Margen %', 'Tipo de cambio (S/ por USD)', 'Acción catálogo', 'Resultado catálogo',
+  'Destino por defecto (Consumidor / Distribuidor / Ambos)', 'Margen distribuidor %'];
+const PP_COLS_CAT = ['PVP propuesto (S/)', 'PVP final (S/)', 'Publicado',
+  'Destino (Consumidor / Distribuidor / Ambos)', 'Precio distribuidor propuesto (S/)', 'Precio distribuidor final (S/)'];
+const PP_W = 'Precio distribuidor (S/ inc. IGV)';
+/** Destino del producto: el suyo, si no el del proveedor, si no Consumidor. */
+function ppDestino_(p, r) {
+  const d = String(r['Destino (Consumidor / Distribuidor / Ambos)'] || p['Destino por defecto (Consumidor / Distribuidor / Ambos)'] || 'Consumidor').toLowerCase();
+  return { cons: /consum|ambos/.test(d), dist: /distrib|ambos/.test(d) };
+}
+/** Costo en S/ con IGV (base para el precio distribuidor). */
+function ppCosto_(p, r) {
+  let x = ppNum_(r['Precio Tecno Log IA']); if (!x || x <= 0) return null;
+  if (String(r.Moneda).toUpperCase() === 'USD') { const tc = ppNum_(p['Tipo de cambio (S/ por USD)']); if (!tc) return null; x *= tc; }
+  if (/no/i.test(String(r['IGV incluido']))) x *= 1 + PP_IGV;
+  return x;
+}
 const PP_IGV = 0.18;
 
 function instalarPublicacion() {
@@ -77,7 +101,9 @@ function ppCalcular_(p) {
     if (r['ID proveedor'] !== p.ID || /no publicar/i.test(r.Estado)) return;
     const c = ppPrecio_(p, r);
     if (c.error) { mal++; motivos[c.error] = (motivos[c.error] || 0) + 1; pvSet_(sh, t.h, r._fila, { 'Estado': 'Revisar: ' + c.error }); return; }
-    ok++; pvSet_(sh, t.h, r._fila, { 'PVP propuesto (S/)': c.pvp, 'Estado': 'Precio listo' });
+    const d = ppDestino_(p, r), md = ppNum_(p['Margen distribuidor %']), costo = ppCosto_(p, r);
+    const extra = d.dist && md != null && costo ? { 'Precio distribuidor propuesto (S/)': ppRed_(costo * (1 + md / 100)) } : {};
+    ok++; pvSet_(sh, t.h, r._fila, Object.assign({ 'PVP propuesto (S/)': c.pvp, 'Estado': 'Precio listo' }, extra));
   });
   if (!ok && !mal) return 'No hay productos de ' + p.ID + ' en «Catálogo proveedores».';
   return ok + ' con precio listo para revisar' + (mal ? ' · ' + mal + ' por revisar (' + Object.keys(motivos).map(k => k + ': ' + motivos[k]).join(', ') + ')' : '') + '. Revisa y luego escribe «Publicar».';
@@ -108,17 +134,21 @@ function ppPublicar_(p) {
   const fotos = ppFotos_(p), nuevas = [];
   let act = 0, sinFoto = 0;
   listos.forEach(r => {
+    const d = ppDestino_(p, r);
     const pvp = ppNum_(r['PVP final (S/)']) || ppNum_(r['PVP propuesto (S/)']);
-    if (!pvp) { pvSet_(sh, t.h, r._fila, { 'Estado': 'Revisar: sin PVP' }); return; }
+    const w = ppNum_(r['Precio distribuidor final (S/)']) || ppNum_(r['Precio distribuidor propuesto (S/)']);
+    if (d.cons && !pvp) { pvSet_(sh, t.h, r._fila, { 'Estado': 'Revisar: sin PVP' }); return; }
+    if (d.dist && !w) { pvSet_(sh, t.h, r._fila, { 'Estado': 'Revisar: sin precio distribuidor' }); return; }
+    const precios = {}; if (d.cons) precios['PVP (S/)'] = pvp; if (d.dist) precios[PP_W] = w;
     const ex = porCodigo[r.Clave];
     if (ex) {
-      pvSet_(pr, H, ex._fila, { 'PVP (S/)': pvp, 'Proveedor (ID · interno)': p.ID });
+      pvSet_(pr, H, ex._fila, Object.assign({ 'Proveedor (ID · interno)': p.ID }, precios));
       act++;
     } else {
       const fs = fotos[r.Clave] || []; if (!fs.length) sinFoto++;
       const v = { 'ID': r.Modelo, 'Código': r.Modelo, 'Marca': r.Marca, 'Lista': 'Proveedores · ' + p.Proveedor,
         'Familia': String(r['Categoría'] || '').toUpperCase(), 'Categoría': r['Categoría'], 'Producto': r['Descripción'] || r.Modelo,
-        'PVP (S/)': pvp, 'Nuevo': 'Sí', 'Estado': 'Activo', 'Foto principal': fs[0] || '', 'Fotos (galería)': fs.slice(1).join(' | '),
+        'PVP (S/)': d.cons ? pvp : '', [PP_W]: d.dist ? w : '', 'Nuevo': 'Sí', 'Estado': 'Activo', 'Foto principal': fs[0] || '', 'Fotos (galería)': fs.slice(1).join(' | '),
         'Material encontrado': fs.length ? fs.length + ' foto(s)' : 'sin fotos', 'Proveedor (ID · interno)': p.ID };
       nuevas.push(H.map(c => v[c] !== undefined ? v[c] : ''));
     }
