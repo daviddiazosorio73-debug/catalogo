@@ -254,6 +254,38 @@
     location.hash = p.toString();
   }
 
+  // Portada: carrusel de marcas + acceso de distribuidor + app + proveedores
+  let heroT = null;
+  function heroHTML() {
+    const slides = [];
+    if (!S.acceso) slides.push(`<div class="slide acceso" data-href="${esc(WA_ENLACE())}"><div class="stx"><span class="sk">SOLO DISTRIBUIDORES Y MAYORISTAS</span>
+        <b>💼 Activa tu precio distribuidor</b><p>Pide tu enlace privado por WhatsApp con tu RUC y compra con tu precio, IGV incluido.</p><span class="scta">Pedir mi enlace →</span></div>
+        <div class="sfot"><img src="assets/icon-512.png" alt="Tecno Log IA"></div></div>`);
+    (S.marcas || []).slice(0, 3).forEach(([m, n]) => {
+      const l = S.vis.filter(p => p.marca === m && p.estado === 'Activo' && fotosDe(p)[0]).slice(0, 3);
+      if (l.length < 2) return;
+      slides.push(`<div class="slide" data-m="${esc(m)}"><div class="stx"><span class="sk">MARCA</span><b>${esc(m)}</b>
+        <p>${n} productos para tu tienda o negocio, con despacho a todo el Perú.</p><span class="scta">Ver ${n} productos →</span></div>
+        <div class="sfot">${l.map(p => imgHTML(p)).join('')}</div></div>`);
+    });
+    if (!instalada()) slides.push(`<div class="slide app" data-app="1"><div class="stx"><span class="sk">APP GRATIS</span><b>📲 El catálogo en tu celular</b>
+        <p>Instálalo en 5 segundos, sin tienda de apps. Tu carrito y tu último pedido siempre a mano.</p><span class="scta">Instalar ahora →</span></div>
+        <div class="sfot"><img src="assets/icon-512.png" alt="Tecno Log IA"></div></div>`);
+    slides.push(`<div class="slide prov" data-href="proveedores/"><div class="stx"><span class="sk">PROVEEDORES</span><b>🤝 Vende a distribuidores de todo el Perú</b>
+        <p>Publica tu catálogo gratis en nuestro portal.</p><span class="scta">Ir al portal →</span></div><div class="sfot"><span class="big">🏭</span></div></div>`);
+    clearInterval(heroT);
+    setTimeout(() => {
+      const h = $('#hero'); if (!h) return;
+      const n = h.children.length; let i = 0; const dots = $('#heroDots');
+      const ir = k => { i = (k + n) % n; h.scrollTo({ left: i * h.clientWidth, behavior: 'smooth' }); [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i)); };
+      h.onscroll = () => { const k = Math.round(h.scrollLeft / h.clientWidth); [...dots.children].forEach((d, j) => d.classList.toggle('on', j === k)); i = k; };
+      dots.onclick = e => { if (e.target.dataset.k) ir(+e.target.dataset.k); };
+      heroT = setInterval(() => { if (!document.hidden && $('#hero') === h) ir(i + 1); else clearInterval(heroT); }, 5500);
+    }, 50);
+    return `<section class="portada"><div class="hero2" id="hero">${slides.join('')}</div>
+      <div class="dots" id="heroDots">${slides.map((_, k) => `<i data-k="${k}" class="${k ? '' : 'on'}"></i>`).join('')}</div></section>`;
+  }
+
   function vistaInicio() {
     const ofertas = { 'Día': [], 'Semana': [], 'Mes': [] };
     const zona = cliente().zona || '';
@@ -268,11 +300,17 @@
     const lista = S.oferta ? ofertas[S.oferta] : [];
     const nuevos = S.vis.filter(p => p.nuevo).slice(0, 24);
     const nSec = {}; S.vis.forEach(p => { nSec[p._s] = (nSec[p._s] || 0) + 1; });
+    const fotoSec = {}; S.vis.forEach(p => { if (!fotoSec[p._s] && p.estado === 'Activo' && fotosDe(p)[0]) fotoSec[p._s] = p; });
+    const vistos = store.get('tli_vistos', []).map(id => S.porId[id]).filter(p => p && p.estado !== 'Agotado').slice(0, 10);
     $('#main').innerHTML = `
-      ${canalHTML()}
-      <h2>Secciones</h2>
+      ${heroHTML()}
+      <div class="confianza"><span>🏷️ Solo para distribuidores y mayoristas</span><span>💼 ${S.acceso ? 'Tu precio distribuidor con IGV' : 'Precio distribuidor con enlace privado'}</span><span>🚚 Despacho a todo el Perú</span><span>🧾 Orden de compra en línea</span></div>
+      
+      <h2>Explora por sección</h2>
       <div class="secciones">${SECCIONES.map(x => `<button class="sec" data-s="${esc(x.id)}" ${nSec[x.id] ? '' : 'disabled'}>
-        <span class="ico">${x.ico}</span><b>${esc(x.id)}</b><small>${nSec[x.id] ? nSec[x.id] + ' productos' : 'Próximamente'}</small><i>${esc(x.txt)}</i></button>`).join('')}</div>
+        <span class="secfoto">${fotoSec[x.id] ? imgHTML(fotoSec[x.id]) : `<span class="ico">${x.ico}</span>`}</span>
+        <b>${x.ico} ${esc(x.id)}</b><small>${nSec[x.id] ? nSec[x.id] + ' productos' : 'Próximamente'}</small><i>${esc(x.txt)}</i></button>`).join('')}</div>
+      ${vistos.length ? `<h2>Seguir viendo <small>lo que miraste</small></h2><div class="carrusel cmini2">${vistos.map(tarjeta).join('')}</div>` : ''}
       ${ultDisp.length ? `<section class="repetir"><div><b>Tu último pedido</b> · N° ${esc(ult.numero)} · ${esc(ult.fecha)}<br>
         <span class="meta">${ultDisp.length} producto${ultDisp.length === 1 ? '' : 's'} · ${money(ultDisp.reduce((t, x) => t + S.porId[x.id].precio * x.cantidad, 0))} a precio de hoy</span></div>
         <button class="btn red" data-repetir>↻ Volver a pedir</button></section>` : ''}
@@ -361,6 +399,7 @@
   function abrirProducto(id, idx) {
     const p = S.porId[id]; if (!p) return;
     if (pvEstado.id !== id) track('vista', id);
+    store.set('tli_vistos', [id].concat(store.get('tli_vistos', []).filter(x => x !== id)).slice(0, 12));
     pvEstado = { id, i: 0, zoom: false };
     const media = fotosDe(p).map(f => ({ t: 'img', src: f }));
     const vid = driveId(p.video);
@@ -469,6 +508,7 @@
     sincronizarCarrito();
     const n = Object.values(S.cart).reduce((a, b) => a + b, 0);
     $('#cartCount').textContent = n;
+    const bc = $('#bnCount'); if (bc) { bc.textContent = n; bc.hidden = !n; }
   }
   function agregar(id, cant, reemplazar) {
     const p = S.porId[id]; if (!p || p.estado === 'Agotado') return;
@@ -477,6 +517,22 @@
     guardarCart();
     track('agregado', id, S.cart[id]);
     toast('✓ ' + p.codigo + ' en el carrito (' + S.cart[id] + ')');
+    volarAlCarrito(id);
+  }
+  // Micro-interacción: la foto «vuela» al carrito (retroalimentación inmediata)
+  function volarAlCarrito(id) {
+    try {
+      const card = document.querySelector('.card[data-id="' + CSS.escape(id) + '"] .ph img') || document.querySelector('#pv img');
+      const dest = (window.innerWidth < 760 ? $('#bnCart') : $('#btnCart')) || $('#btnCart');
+      ['#btnCart', '#bnCart'].forEach(s => { const b = $(s); if (b) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); } });
+      if (!card || !dest || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const a = card.getBoundingClientRect(), z = dest.getBoundingClientRect();
+      const c = card.cloneNode(); c.className = 'vuelo';
+      Object.assign(c.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
+      document.body.appendChild(c);
+      requestAnimationFrame(() => Object.assign(c.style, { left: (z.left + z.width / 2 - 14) + 'px', top: (z.top + z.height / 2 - 14) + 'px', width: '28px', height: '28px', opacity: '.3' }));
+      setTimeout(() => c.remove(), 750);
+    } catch (e) { /* sin animación */ }
   }
   function totalCart() {
     return Object.entries(S.cart).reduce((t, [id, q]) => t + (S.porId[id] ? S.porId[id].precio * q : 0), 0);
@@ -731,7 +787,7 @@
   window.addEventListener('hashchange', router);
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('button,a') || e.target.closest('article,[data-zoom],[data-ver]');
+    const t = e.target.closest('button,a') || e.target.closest('article,[data-zoom],[data-ver],[data-m],[data-app],[data-href]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.add) { e.stopPropagation(); agregar(ds.add, 1); return; }
@@ -740,6 +796,9 @@
     if (ds.asesor !== undefined || ds.as) { asesorClick(t, ds); return; }
     if (t.matches('article.card')) { abrirProducto(t.dataset.id); return; }
     if (ds.of) { S.oferta = ds.of; vistaInicio(); return; }
+    if (ds.app) { instalarApp(); return; }
+    if (ds.href) { if (/^https?:/.test(ds.href)) open(ds.href, '_blank', 'noopener'); else location.href = ds.href; return; }
+    if (ds.bn) { navInferior(ds.bn); return; }
     if (ds.m && !t.closest('#pv')) { irA({ m: ds.m }); return; }
     if (ds.c) { cerrarProducto(); cerrarCart(); irA({ c: ds.c }); return; }
     if (ds.s) { irA({ s: ds.s }); return; }
@@ -805,11 +864,22 @@
   const mostrarInst = () => { if (!instalada() && !store.get('tli_inst_no', false)) $('#inst').hidden = false; };
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptInst = e; mostrarInst(); });
   if (esIOS) mostrarInst();
-  $('#btnInst').onclick = async () => {
+  async function instalarApp() {
+    if (instalada()) { toast('✓ Ya tienes el catálogo instalado'); return; }
     if (promptInst) { promptInst.prompt(); const r = await promptInst.userChoice; if (r.outcome === 'accepted') $('#inst').hidden = true; promptInst = null; }
     else if (esIOS) $('#ios').hidden = false;
-    else toast('Abre el menú ⋮ del navegador y elige «Agregar a la pantalla principal»');
-  };
+    else toast('Abre el menú ⋮ del navegador y elige «Instalar app» o «Agregar a la pantalla principal»');
+  }
+  $('#btnInst').onclick = instalarApp;
+  if (new URLSearchParams(location.search).get('instalar')) setTimeout(() => { if (!instalada()) $('#inst').hidden = false; }, 800);
+  function navInferior(k) {
+    document.querySelectorAll('.bnav button').forEach(b => b.classList.toggle('on', b.dataset.bn === k));
+    if (k === 'inicio') { irA({}); scrollTo({ top: 0, behavior: 'smooth' }); }
+    else if (k === 'buscar') { scrollTo({ top: 0, behavior: 'smooth' }); setTimeout(() => $('#q').focus(), 250); }
+    else if (k === 'ofertas') { if (location.hash) irA({}); setTimeout(() => { const c = $('.hero') || $('#hero'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300); }
+    else if (k === 'carrito') abrirCart();
+    else if (k === 'app') instalarApp();
+  }
   $('#instNo').onclick = () => { $('#inst').hidden = true; store.set('tli_inst_no', true); };
   $('#iosOk').onclick = () => { $('#ios').hidden = true; };
   window.addEventListener('appinstalled', () => { $('#inst').hidden = true; toast('✓ Catálogo instalado'); });

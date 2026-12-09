@@ -211,3 +211,53 @@ footer.pie{text-align:center;color:var(--mute);font-size:13px;padding:30px 10px}
 .sec .ico{font-size:1.6rem}.sec b{font-size:1.05rem}.sec small{color:var(--mute)}.sec i{font-style:normal;font-size:.8rem;color:var(--mute)}
 .sec[disabled]{opacity:.55}
 .seo-nav{text-align:center;font-size:.8rem;padding:8px 12px 90px;color:var(--mute)}.seo-nav a{color:var(--mute)}
+
+/* ================= Rediseño 2026 · Tecno Log IA (marketplace B2B) ================= */
+:root{--r:20px;--sh:0 10px 30px rgba(21,24,35,.10),0 2px 6px rgba(21,24,35,.05)}
+body{background:linear-gradient(180deg,#f3f1ea 0,#eef0f5 420px)}
+.portada{margin:6px 0 4px}
+.hero2{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:24px;scrollbar-width:none;box-shadow:var(--sh)}
+.hero2::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:start;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:10px;min-height:230px;padding:22px 24px;cursor:pointer;color:#fff;
+  background:radial-gradient(ellipse at 15% 10%,#3a3f55 0%,#1d2030 45%,#0d0f17 100%)}
+.slide.acceso{background:radial-gradient(ellipse at 80% 15%,#ffe58a 0%,#f2c94c 35%,#8a6a12 100%);color:#151823}
+.slide.app{background:radial-gradient(ellipse at 80% 20%,#ff7a95 0%,#FF2D55 40%,#7a0f27 100%)}
+.slide.prov{background:radial-gradient(ellipse at 20% 20%,#22E1FF 0%,#0e7490 45%,#0b2b3a 100%)}
+.slide .sk{display:inline-block;font-size:11px;font-weight:700;letter-spacing:2px;color:#FFD24A;border:1.5px solid #FFD24A;border-radius:99px;padding:4px 10px}
+.slide.acceso .sk{color:#151823;border-color:#151823}.slide.app .sk,.slide.prov .sk{color:#fff;border-color:#fff}
+.slide b{display:block;font-size:clamp(22px,4vw,34px);line-height:1.05;margin:10px 0 6px}
+.slide p{margin:0 0 12px;font-size:14px;opacity:.92;max-width:44ch}
+.slide .scta{display:inline-block;background:#FFD24A;color:#151823;font-weight:700;border-radius:12px;padding:10px 16px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.slide.acceso .scta{background:#151823;color:#FFD24A}
+.sfot{display:flex;justify-content:center;align-items:center;gap:8px}
+.sfot img,.sfot .noimg{width:31%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:18px;padding:8px;box-shadow:0 12px 28px rgba(0,0,0,.3)}
+.sfot img:nth-child(2){transform:translateY(-10px) scale(1.08)}
+.slide.acceso .sfot img,.slide.app .sfot img{width:58%;border-radius:28px;padding:0}
+.sfot .big{font-size:96px;filter:drop-shadow(0 10px 20px rgba(0,0,0,.35))}
+@media (max-width:640px){.slide{grid-template-columns:1fr;min-height:0;padding:18px}.sfot{order:-1}.sfot img{width:28%}.slide p{display:none}.slide.acceso .sfot img,.slide.app .sfot img{width:34%}.sfot .big{font-size:64px}}
+.dots{display:flex;justify-content:center;gap:6px;margin-top:8px}.dots i{width:7px;height:7px;border-radius:9px;background:#c9cdd8;cursor:pointer;transition:width .25s}
+.dots i.on{width:22px;background:#151823}
+.confianza{display:flex;gap:8px;overflow-x:auto;margin:14px 0 2px;scrollbar-width:none}
+.confianza span{flex:0 0 auto;background:#fff;border:1px solid #eadfb8;color:#3a2600;font-weight:600;font-size:13px;border-radius:99px;padding:8px 12px}
+.secciones{grid-template-columns:repeat(4,1fr)}@media (max-width:760px){.secciones{grid-template-columns:1fr 1fr}}
+.sec{border-radius:20px;padding:12px;box-shadow:var(--sh);transition:transform .15s,box-shadow .15s}
+.sec:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(21,24,35,.16)}
+.secfoto{display:block;width:100%;aspect-ratio:4/3;border-radius:14px;background:linear-gradient(160deg,#fbf8ee,#f1ede0);overflow:hidden;margin-bottom:8px}
+.secfoto img{width:100%;height:100%;object-fit:contain;padding:8px}.secfoto .noimg{background:none}
+.card{border-radius:var(--r);box-shadow:var(--sh);transition:transform .18s,box-shadow .18s}
+.card:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(21,24,35,.16)}
+.ph img{transition:transform .35s}.card:hover .ph img{transform:scale(1.05)}
+.add{transition:transform .12s}.add:active{transform:scale(.88)}
+.cmini2{grid-auto-columns:min(42%,200px)}
+.vuelo{position:fixed;z-index:99;border-radius:12px;background:#fff;object-fit:contain;pointer-events:none;transition:all .7s cubic-bezier(.5,-.2,.6,1)}
+.bump{animation:bump .45s}@keyframes bump{30%{transform:scale(1.25)}60%{transform:scale(.92)}}
+.bnav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;grid-template-columns:repeat(5,1fr);background:rgba(21,24,35,.96);backdrop-filter:blur(10px);
+  border-top:1px solid #2a2e3d;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.bnav button{position:relative;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;font-weight:600;color:#aab0c2;padding:4px 0}
+.bnav button span{font-size:20px;line-height:1.1}.bnav button.on{color:#FFD24A}
+.bnav b{position:absolute;top:0;right:calc(50% - 22px);background:var(--red);color:#fff;font-size:10px;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
+@media (max-width:760px){.bnav{display:grid}.wa{bottom:84px!important}.btnas{bottom:84px!important}main{padding-bottom:140px}}
+.loading{position:relative;color:transparent;min-height:60vh;border-radius:24px;background:linear-gradient(90deg,#e6e8ee 25%,#f4f5f8 50%,#e6e8ee 75%);background-size:200% 100%;animation:sk 1.2s infinite}
+@keyframes sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+.nota .btn{display:inline-block;margin:8px 0 0;line-height:1.2}
