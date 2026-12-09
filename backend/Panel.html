@@ -94,7 +94,7 @@ body.ancho main{max-width:1400px}
 </head>
 <body>
 <header>
-  <div class="top"><div><b>Panel de ventas</b><br><small id="fecha">Cargando…</small></div><div style="display:flex;gap:8px"><button class="btn ghost" id="verTablero" title="Tablero por zona (dentro del Panel)" style="padding:8px 12px">📊 Tablero</button><button class="btn ghost" id="verMando" style="padding:8px 12px" title="Centro de mando: las dos marcas">🧭 Mando</button><button class="btn ghost" id="nuevoCli" style="padding:8px 12px">➕ Cliente nuevo</button><button class="btn gold" id="recargar" style="padding:8px 12px">↻</button></div></div>
+  <div class="top"><div><b>Panel de ventas</b><br><small id="fecha">Cargando…</small></div><div style="display:flex;gap:8px"><button class="btn ghost" id="verTablero" title="Tablero por zona (dentro del Panel)" style="padding:8px 12px">📊 Tablero</button><button class="btn ghost" id="verMando" style="padding:8px 12px" title="Centro de mando: las dos marcas">🧭 Mando</button><button class="btn ghost" id="verGestion" style="padding:8px 12px" title="Tu panel de ventas de Tecno Log IA: llamadas, cotizar, revisión">📞 Ventas TLI</button><button class="btn ghost" id="nuevoCli" style="padding:8px 12px">➕ Cliente nuevo</button><button class="btn gold" id="recargar" style="padding:8px 12px">↻</button></div></div>
   <div class="kpis">
     <div class="k"><span>Hoy</span><b id="kHoy">–</b></div>
     <div class="k"><span>En cola</span><b id="kCola">–</b></div>
@@ -419,7 +419,8 @@ function pintarMando(){
       '<div class="l"><span>Subidos y programados</span><b>'+s.subidos+'</b></div>'+(s.proximo?'<div class="mini">Próximo '+esc(s.proximo.hora)+': '+esc(s.proximo.titulo)+'</div>':'')+
       (s.ultimo?'<a class="btn ghost" style="margin-top:8px" target="_blank" rel="noopener" href="'+esc(s.ultimo)+'">Ver el último</a>':'') : '<div class="mini">Sin datos de Shorts.</div>')+'</div>'; };
   var columna = function(k){ var b = m.marcas[k];
-    return '<section class="col '+k+'"><div class="colh '+k+'">'+(k==='dist'?'🏭 ':'🛍️ ')+esc(b.nombre)+'</div>'+card(k, b)+bandeja(k)+pedidos(k)+top(k)+(k==='dist'?zonas():'')+redes(k)+'</section>'; };
+    return '<section class="col '+k+'"><div class="colh '+k+'">'+(k==='dist'?'🏭 ':'🛍️ ')+esc(b.nombre)+'</div>'+
+      (k==='dist' ? '<button class="btn gold" data-ir="gestion" style="width:100%;margin-bottom:10px">📞 Abrir mi panel de ventas (llamadas · cotizar · revisión)</button>' : '')+card(k, b)+bandeja(k)+pedidos(k)+top(k)+(k==='dist'?zonas():'')+redes(k)+'</section>'; };
   $('#fecha').textContent = m.hoy + ' · centro de mando';
   document.body.classList.toggle('ancho', dos);
   $('#main').innerHTML =
@@ -430,7 +431,7 @@ function pintarMando(){
   $('#main').onclick = function(e){
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.f){ FILTRO = b.dataset.f; return pintarMando(); }
-    if (b.dataset.ir==='llamadas') return irLlamadas();
+    if (b.dataset.ir==='llamadas' || b.dataset.ir==='gestion') return irLlamadas();
     if (b.dataset.ir==='revision') return revision();
     if (b.id==='briefBtn'){ b.disabled = true; $('#briefTx').textContent = 'Pensando…';
       return run('panelMandoIA').then(function(t){ $('#briefTx').innerHTML = esc(t).replace(/\n/g,'<br>'); b.remove(); }).catch(function(er){ $('#briefTx').textContent = er.message||er; b.disabled = false; }); }
@@ -444,10 +445,14 @@ function irLlamadas(){
   document.body.classList.remove('ancho');
   VISTA = 'llamadas'; $('#main').onclick = null; $('#main').onchange = null;
   if (!D) return cargar();
-  $('#fecha').textContent = D.hoy + ' · llamadas'; pintar();
+  $('#fecha').textContent = D.hoy + (D.modo==='llamadas' ? ' · llamadas' : D.modo==='revision' ? ' · revisión' : ' · descanso');
+  if (D.modo === 'revision') return revision();
+  if (D.modo === 'descanso') return descanso();
+  pintar();
 }
 $('#recargar').onclick = function(){ VISTA === 'mando' ? mando() : cargar(); };
 $('#verMando').onclick = mando;
+$('#verGestion').onclick = irLlamadas;
 $('#verTablero').onclick = function(){ var ir = function(){ var z = document.getElementById('zonas'); if (z) z.scrollIntoView({ behavior: 'smooth' }); };
   if (VISTA === 'mando' && M){ FILTRO = FILTRO === 'cons' ? 'todo' : FILTRO; pintarMando(); ir(); } else { mando(); var t = setInterval(function(){ if (document.getElementById('zonas')){ clearInterval(t); ir(); } }, 300); setTimeout(function(){ clearInterval(t); }, 20000); } };
 $('#nuevoCli').onclick = nuevoCliente;
