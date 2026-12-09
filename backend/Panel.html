@@ -87,7 +87,7 @@ textarea{min-height:76px;resize:vertical}
 </head>
 <body>
 <header>
-  <div class="top"><div><b>Panel de ventas</b><br><small id="fecha">Cargando…</small></div><div style="display:flex;gap:8px"><a class="btn ghost" href="https://claude.ai/artifact/PfsHCphKu1gRXHK3AWUmQo" target="_blank" rel="noopener" title="Tablero de ventas y metas por zona" style="padding:8px 12px">📊 Tablero</a><button class="btn ghost" id="verMando" style="padding:8px 12px" title="Centro de mando: las dos marcas">🧭 Mando</button><button class="btn ghost" id="nuevoCli" style="padding:8px 12px">➕ Cliente nuevo</button><button class="btn gold" id="recargar" style="padding:8px 12px">↻</button></div></div>
+  <div class="top"><div><b>Panel de ventas</b><br><small id="fecha">Cargando…</small></div><div style="display:flex;gap:8px"><button class="btn ghost" id="verTablero" title="Tablero por zona (dentro del Panel)" style="padding:8px 12px">📊 Tablero</button><button class="btn ghost" id="verMando" style="padding:8px 12px" title="Centro de mando: las dos marcas">🧭 Mando</button><button class="btn ghost" id="nuevoCli" style="padding:8px 12px">➕ Cliente nuevo</button><button class="btn gold" id="recargar" style="padding:8px 12px">↻</button></div></div>
   <div class="kpis">
     <div class="k"><span>Hoy</span><b id="kHoy">–</b></div>
     <div class="k"><span>En cola</span><b id="kCola">–</b></div>
@@ -415,6 +415,10 @@ function pintarMando(){
     '<div class="sec"><span>📥 Bandeja de hoy</span><span class="mini">'+tareas.length+' pendientes</span></div>'+(tk || '<p class="mini">Todo al día ✅</p>')+
     '<div class="sec"><span>📦 Pedidos en curso</span><span class="mini">'+curso.length+'</span></div><div class="card" style="padding:8px 14px">'+(ped || '<p class="mini">Sin pedidos abiertos.</p>')+'</div>'+
     '<div class="sec"><span>🏆 Lo más vendido (90 días)</span></div><div class="card" style="padding:8px 14px">'+(top || '<p class="mini">Aún sin ventas registradas.</p>')+'</div>'+
+    (ver('dist') && m.zonas && m.zonas.length ? '<div class="sec" id="zonas"><span>📊 Tablero por zona · '+esc(d.nombre)+' (mes)</span></div><div class="card" style="padding:8px 14px">'+
+      m.zonas.map(function(z){ var mx = Math.max.apply(null, m.zonas.map(function(x){ return x.venta; }).concat([1]));
+        return '<div class="ped"><div><b>'+esc(z.zona)+'</b><div class="mini">'+z.clientes+' clientes · '+z.wa+' con WhatsApp · '+z.pedidos+' pedidos</div>'+
+          '<div class="bar" style="margin-top:4px"><i style="width:'+Math.round(z.venta/mx*100)+'%"></i></div></div><b>'+money(z.venta)+'</b></div>'; }).join('')+'</div>' : '')+
     '<div class="sec"><span>📣 Redes de hoy</span></div><div class="redes">'+red('dist')+red('cons')+'</div>';
   $('#main').onclick = function(e){
     var b = e.target.closest('button'); if (!b) return;
@@ -436,6 +440,8 @@ function irLlamadas(){
 }
 $('#recargar').onclick = function(){ VISTA === 'mando' ? mando() : cargar(); };
 $('#verMando').onclick = mando;
+$('#verTablero').onclick = function(){ var ir = function(){ var z = document.getElementById('zonas'); if (z) z.scrollIntoView({ behavior: 'smooth' }); };
+  if (VISTA === 'mando' && M){ FILTRO = FILTRO === 'cons' ? 'todo' : FILTRO; pintarMando(); ir(); } else { mando(); var t = setInterval(function(){ if (document.getElementById('zonas')){ clearInterval(t); ir(); } }, 300); setTimeout(function(){ clearInterval(t); }, 20000); } };
 $('#nuevoCli').onclick = nuevoCliente;
 if (!(window.google && google.script && google.script.run)) {
   $('#fecha').textContent = 'Vista previa';

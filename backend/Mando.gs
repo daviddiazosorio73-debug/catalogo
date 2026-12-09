@@ -123,8 +123,8 @@ function mandoShorts_(url) {
 
 /** Todo el Centro de mando en una llamada. */
 function panelMando() {
-  const ss = hoja_(), cfg = mandoCfg_(), hd = ss.getSheetByName('Hoy').getRange('A1:H2').getDisplayValues();
-  const metaDist = Number(String(hd[1][3]).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  const ss = hoja_(), cfg = mandoCfg_();
+  const metaDist = Number(ss.getSheetByName('Hoy').getRange('D2').getValue()) || 0; // valor numérico, no el texto con formato
   const pedDist = mandoPedidos_(ss, 'dist');
   const cons = mandoConsumidor_(cfg);
   const dia = diaSemana_();
@@ -149,12 +149,26 @@ function panelMando() {
     t.cant += l.cant; t.total += l.total; t.marcas[p.marca] = true; }); });
   const topL = Object.values(top).sort((a, b) => b.total - a.total).slice(0, 10).map(t => ({ cod: t.cod, prod: t.prod, cant: t.cant, total: r2_(t.total), marcas: Object.keys(t.marcas) }));
   const kd = mandoKpi_(pedDist, metaDist), kc = mandoKpi_(cons.pedidos, cfg.metaCons);
+  // Tablero por zona (distribuidores): clientes, con WhatsApp, venta y pedidos del mes
+  const zonas = [];
+  try {
+    const zv = ss.getSheetByName('Zonas').getRange('E2:H20').getValues().filter(r => r[0] && r[0] !== 'Total');
+    const m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1), vz = {};
+    const zonaCli = {}; const cl = ss.getSheetByName('Clientes'), C = colsClientes_(cl);
+    if (C.zona) cl.getRange(2, 1, cl.getLastRow() - 1, cl.getLastColumn()).getValues().forEach(r => { zonaCli[r[0]] = r[C.zona - 1]; });
+    ss.getSheetByName('Pedidos').getRange(2, 1, Math.max(1, ss.getSheetByName('Pedidos').getLastRow() - 1), 14).getValues().forEach(r => {
+      const f = aFecha_(r[0]); if (!f || f < m0 || String(r[10]) === 'Anulado' || !r[1]) return;
+      const z = String(r[4] || zonaCli[r[2]] || 'Sin zona'); const o = vz[z] = vz[z] || { venta: 0, peds: {} };
+      o.venta += Number(r[9]) || 0; o.peds[r[1]] = 1; });
+    zv.forEach(r => { const o = vz[r[1]] || { venta: 0, peds: {} };
+      zonas.push({ zona: String(r[1]), clientes: Number(r[2]) || 0, wa: Number(r[3]) || 0, venta: r2_(o.venta), pedidos: Object.keys(o.peds).length }); });
+  } catch (e) { /* sin pestaña Zonas */ }
   return {
     hoy: DIAS_ES[dia] + ' ' + fmt_(new Date(), 'dd/MM/yyyy'), ia: !!clave_(),
     marcas: { dist: { nombre: 'Tecno Log IA', kpi: kd, shorts: mandoShorts_(cfg.colaDist) },
               cons: { nombre: cfg.nomCons, kpi: kc, shorts: mandoShorts_(cfg.colaCons), ok: cons.ok, error: cons.error } },
     total: { mes: r2_(kd.mes + kc.mes), ant: r2_(kd.ant + kc.ant), pedidos: kd.pedidos + kc.pedidos, proyeccion: r2_(kd.proyeccion + kc.proyeccion) },
-    tareas: tareas.slice(0, 60), curso, top: topL, estados: MANDO_ESTADOS,
+    tareas: tareas.slice(0, 60), curso, top: topL, estados: MANDO_ESTADOS, zonas,
   };
 }
 
