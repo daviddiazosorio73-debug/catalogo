@@ -83,6 +83,13 @@ textarea{min-height:76px;resize:vertical}
 .ped{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
 .ped select{width:auto;padding:6px 8px;font-size:13px}
 .redes{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.redes{grid-template-columns:1fr}}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:start}
+.split .col{padding:0 16px}.split .col.dist{padding-left:0;border-right:2px solid var(--line)}.split .col.cons{padding-right:0}
+.colh{position:sticky;top:96px;z-index:3;font-weight:700;font-size:17px;padding:8px 12px;margin:0 0 10px;border-radius:12px;text-align:center}
+.colh.dist{background:#3a3112;color:#f5d66e}.colh.cons{background:#0e3a36;color:#5eead4}
+body.ancho main{max-width:1400px}
+@media(max-width:760px){.split{grid-template-columns:1fr 1fr}.split .col{padding:0 6px}.split .col.dist{padding-left:0}.split .col.cons{padding-right:0}
+ .split .mc .big{font-size:18px}.split .mc .l{flex-direction:column;gap:0}.split .tk{flex-direction:column;gap:4px;padding:8px}.split .ped{grid-template-columns:1fr}.colh{font-size:14px;top:90px}}
 </style>
 </head>
 <body>
@@ -377,49 +384,49 @@ function mando(){
   run('panelMando').then(function(m){ M = m; pintarMando(); }).catch(function(e){ $('#main').innerHTML = '<div class="vacio"><div class="big">⚠️</div>'+esc(e.message||e)+'<br><br><button class="btn" id="vl">Ir a llamadas</button></div>'; $('#vl').onclick = irLlamadas; });
 }
 function pintarMando(){
-  var m = M, c = m.marcas.cons, d = m.marcas.dist, ver = function(k){ return FILTRO==='todo' || FILTRO===k; };
+  var m = M, c = m.marcas.cons, d = m.marcas.dist, dos = FILTRO==='todo';
   var pct = function(x){ return x==null ? '—' : '<span class="'+(x>=0?'up':'down')+'">'+(x>=0?'▲ ':'▼ ')+Math.abs(x)+' %</span>'; };
-  var card = function(k, b){ var q = b.kpi; return '<div class="mc '+k+'"><h3>'+esc(b.nombre)+'</h3><div class="big">'+money(q.mes)+'</div>'+
+  var card = function(k, b){ var q = b.kpi; return '<div class="mc '+k+'"><h3>Venta del mes</h3><div class="big">'+money(q.mes)+'</div>'+
       '<div class="l"><span>vs. mes pasado al mismo día</span><b>'+pct(q.vsAnt)+'</b></div>'+
       '<div class="l"><span>Pedidos del mes · ticket</span><b>'+q.pedidos+' · '+money(q.ticket)+'</b></div>'+
       '<div class="l"><span>Proyección al cierre</span><b>'+money(q.proyeccion)+'</b></div>'+
       (q.meta ? '<div class="l"><span>Meta '+money(q.meta)+'</span><b>'+q.avance+' %</b></div><div class="bar"><i style="width:'+Math.min(100,q.avance)+'%"></i></div>' : '')+
       '<div class="l"><span>Pedidos en curso</span><b>'+q.abiertos+'</b></div>'+
       (b.error ? '<div class="mini" style="color:#ff8aa5;margin-top:6px">⚠ '+esc(b.error)+'</div>' : '')+'</div>'; };
-  var tareas = m.tareas.filter(function(t){ return ver(t.marca); });
-  var tk = tareas.map(function(t, k){
-    var acts = '';
-    if (t.accion==='llamadas') acts += '<button class="btn gold" data-ir="llamadas">Empezar llamadas</button>';
-    if (t.accion==='revision') acts += '<button class="btn gold" data-ir="revision">Abrir revisión</button>';
-    if (t.wa) acts += '<a class="btn green" target="_blank" rel="noopener" href="https://wa.me/'+t.wa+'?text='+encodeURIComponent(waMsg(t))+'">WhatsApp</a>';
-    if (t.pdf) acts += '<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(t.pdf)+'">PDF</a>';
-    if (t.num) acts += '<button class="btn ghost" data-est="'+k+'" data-v="Confirmado">✓ Confirmar</button>';
-    return '<div class="tk '+t.marca+'"><div class="ic">'+t.icon+'</div><div class="tx"><span class="badge '+t.marca+'">'+esc(m.marcas[t.marca].nombre)+'</span><span class="mini">'+esc(t.tipo)+(t.edad?' · hace '+t.edad+' d':'')+'</span>'+
-      '<b>'+esc(t.titulo)+'</b><div class="mini">'+esc(t.detalle)+'</div>'+(acts?'<div class="ac">'+acts+'</div>':'')+'</div></div>'; }).join('');
-  var curso = m.curso.filter(function(p){ return ver(p.marca); });
-  var ped = curso.map(function(p, k){ return '<div class="ped"><div><span class="badge '+p.marca+'">'+esc(m.marcas[p.marca].nombre)+'</span><b>'+esc(p.num)+'</b> · '+esc(p.razon)+
-      ' <span class="dias'+(p.dias>5?' al':'')+'">'+(p.dias==null?'':p.dias+' d')+'</span><div class="mini">'+esc(p.items)+' · '+money(p.total)+'</div></div>'+
-      '<select data-ped="'+k+'">'+m.estados.map(function(e){ return '<option'+(e===p.estado?' selected':'')+'>'+e+'</option>'; }).join('')+'</select></div>'; }).join('');
-  var red = function(k){ var b = m.marcas[k], s = b.shorts; if (!ver(k)) return '';
-    return '<div class="mc '+k+'"><h3>📱 Shorts '+esc(b.nombre)+'</h3>'+(s ? '<div class="l"><span>Publicados hoy</span><b>'+s.publicados+' de '+s.hoy+'</b></div>'+
+  var TAREAS = m.tareas, CURSO = m.curso;
+  var bandeja = function(k){ var l = TAREAS.map(function(t, n){ return [t, n]; }).filter(function(x){ return x[0].marca===k; });
+    return '<div class="sec"><span>📥 Bandeja de hoy</span><span class="mini">'+l.length+' pendientes</span></div>'+(l.map(function(x){ var t = x[0], n = x[1], acts = '';
+      if (t.accion==='llamadas') acts += '<button class="btn gold" data-ir="llamadas">Empezar llamadas</button>';
+      if (t.accion==='revision') acts += '<button class="btn gold" data-ir="revision">Abrir revisión</button>';
+      if (t.wa) acts += '<a class="btn green" target="_blank" rel="noopener" href="https://wa.me/'+t.wa+'?text='+encodeURIComponent(waMsg(t))+'">WhatsApp</a>';
+      if (t.pdf) acts += '<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(t.pdf)+'">PDF</a>';
+      if (t.num) acts += '<button class="btn ghost" data-est="'+n+'" data-v="Confirmado">✓ Confirmar</button>';
+      return '<div class="tk '+t.marca+'"><div class="ic">'+t.icon+'</div><div class="tx"><span class="mini">'+esc(t.tipo)+(t.edad?' · hace '+t.edad+' d':'')+'</span>'+
+        '<b>'+esc(t.titulo)+'</b><div class="mini">'+esc(t.detalle)+'</div>'+(acts?'<div class="ac">'+acts+'</div>':'')+'</div></div>'; }).join('') || '<p class="mini">Todo al día ✅</p>'); };
+  var pedidos = function(k){ var l = CURSO.map(function(p, n){ return [p, n]; }).filter(function(x){ return x[0].marca===k; });
+    return '<div class="sec"><span>📦 Pedidos en curso</span><span class="mini">'+l.length+'</span></div><div class="card" style="padding:8px 14px">'+(l.map(function(x){ var p = x[0];
+      return '<div class="ped"><div><b>'+esc(p.num)+'</b> · '+esc(p.razon)+' <span class="dias'+(p.dias>5?' al':'')+'">'+(p.dias==null?'':p.dias+' d')+'</span><div class="mini">'+esc(p.items)+' · '+money(p.total)+'</div></div>'+
+        '<select data-ped="'+x[1]+'">'+m.estados.map(function(e){ return '<option'+(e===p.estado?' selected':'')+'>'+e+'</option>'; }).join('')+'</select></div>'; }).join('') || '<p class="mini">Sin pedidos abiertos.</p>')+'</div>'; };
+  var top = function(k){ var l = m.top.filter(function(t){ return t.marcas.indexOf(k)>=0; });
+    return '<div class="sec"><span>🏆 Lo más vendido (90 días)</span></div><div class="card" style="padding:8px 14px">'+(l.map(function(t,n){
+      return '<div class="ped"><div><b>'+(n+1)+'. '+esc(t.prod||t.cod)+'</b><div class="mini">'+esc(t.cod)+' · '+t.cant+' u.</div></div><b>'+money(t.total)+'</b></div>'; }).join('') || '<p class="mini">Aún sin ventas registradas.</p>')+'</div>'; };
+  var zonas = function(){ if (!(m.zonas && m.zonas.length)) return ''; var mx = Math.max.apply(null, m.zonas.map(function(x){ return x.venta; }).concat([1]));
+    return '<div class="sec" id="zonas"><span>📊 Tablero por zona (mes)</span></div><div class="card" style="padding:8px 14px">'+m.zonas.map(function(z){
+      return '<div class="ped"><div><b>'+esc(z.zona)+'</b><div class="mini">'+z.clientes+' clientes · '+z.wa+' con WhatsApp · '+z.pedidos+' pedidos</div>'+
+        '<div class="bar" style="margin-top:4px"><i style="width:'+Math.round(z.venta/mx*100)+'%"></i></div></div><b>'+money(z.venta)+'</b></div>'; }).join('')+'</div>'; };
+  var redes = function(k){ var s = m.marcas[k].shorts;
+    return '<div class="sec"><span>📣 Shorts de hoy</span></div><div class="mc '+k+'">'+(s ? '<div class="l"><span>Publicados hoy</span><b>'+s.publicados+' de '+s.hoy+'</b></div>'+
       '<div class="l"><span>Subidos y programados</span><b>'+s.subidos+'</b></div>'+(s.proximo?'<div class="mini">Próximo '+esc(s.proximo.hora)+': '+esc(s.proximo.titulo)+'</div>':'')+
       (s.ultimo?'<a class="btn ghost" style="margin-top:8px" target="_blank" rel="noopener" href="'+esc(s.ultimo)+'">Ver el último</a>':'') : '<div class="mini">Sin datos de Shorts.</div>')+'</div>'; };
-  var top = m.top.filter(function(t){ return FILTRO==='todo' || t.marcas.indexOf(FILTRO)>=0; }).map(function(t,k){
-    return '<div class="ped"><div><b>'+(k+1)+'. '+esc(t.prod||t.cod)+'</b><div class="mini">'+esc(t.cod)+' · '+t.cant+' u. · '+t.marcas.map(function(x){ return m.marcas[x].nombre; }).join(' + ')+'</div></div><b>'+money(t.total)+'</b></div>'; }).join('');
+  var columna = function(k){ var b = m.marcas[k];
+    return '<section class="col '+k+'"><div class="colh '+k+'">'+(k==='dist'?'🏭 ':'🛍️ ')+esc(b.nombre)+'</div>'+card(k, b)+bandeja(k)+pedidos(k)+top(k)+(k==='dist'?zonas():'')+redes(k)+'</section>'; };
   $('#fecha').textContent = m.hoy + ' · centro de mando';
+  document.body.classList.toggle('ancho', dos);
   $('#main').innerHTML =
-    '<div class="seg"><button data-f="todo" class="'+(FILTRO==='todo'?'on':'')+'">Todo</button><button data-f="dist" class="'+(FILTRO==='dist'?'on':'')+'">'+esc(d.nombre)+'</button><button data-f="cons" class="'+(FILTRO==='cons'?'on':'')+'">'+esc(c.nombre)+'</button></div>'+
-    '<div class="mk">'+(ver('dist')?card('dist', d):'')+(ver('cons')?card('cons', c):'')+'</div>'+
-    (FILTRO==='todo' ? '<div class="tot"><span>Consolidado del mes ('+m.total.pedidos+' pedidos) · proyección '+money(m.total.proyeccion)+'</span><b>'+money(m.total.mes)+'</b></div>' : '')+
+    '<div class="seg"><button data-f="todo" class="'+(dos?'on':'')+'">Las dos marcas</button><button data-f="dist" class="'+(FILTRO==='dist'?'on':'')+'">'+esc(d.nombre)+'</button><button data-f="cons" class="'+(FILTRO==='cons'?'on':'')+'">'+esc(c.nombre)+'</button></div>'+
+    (dos ? '<div class="tot"><span>Consolidado del mes ('+m.total.pedidos+' pedidos) · proyección '+money(m.total.proyeccion)+'</span><b>'+money(m.total.mes)+'</b></div>' : '')+
     '<div class="ia" id="brief"><b>✨ Tu día en 30 segundos</b><div class="mini" id="briefTx">'+(m.ia?'Toca para que la IA ordene tus prioridades de las dos marcas.':'Activa la IA (GEMINI_API_KEY) para el resumen.')+'</div>'+(m.ia?'<button class="btn gold" id="briefBtn" style="margin-top:8px">Generar prioridades</button>':'')+'</div>'+
-    '<div class="sec"><span>📥 Bandeja de hoy</span><span class="mini">'+tareas.length+' pendientes</span></div>'+(tk || '<p class="mini">Todo al día ✅</p>')+
-    '<div class="sec"><span>📦 Pedidos en curso</span><span class="mini">'+curso.length+'</span></div><div class="card" style="padding:8px 14px">'+(ped || '<p class="mini">Sin pedidos abiertos.</p>')+'</div>'+
-    '<div class="sec"><span>🏆 Lo más vendido (90 días)</span></div><div class="card" style="padding:8px 14px">'+(top || '<p class="mini">Aún sin ventas registradas.</p>')+'</div>'+
-    (ver('dist') && m.zonas && m.zonas.length ? '<div class="sec" id="zonas"><span>📊 Tablero por zona · '+esc(d.nombre)+' (mes)</span></div><div class="card" style="padding:8px 14px">'+
-      m.zonas.map(function(z){ var mx = Math.max.apply(null, m.zonas.map(function(x){ return x.venta; }).concat([1]));
-        return '<div class="ped"><div><b>'+esc(z.zona)+'</b><div class="mini">'+z.clientes+' clientes · '+z.wa+' con WhatsApp · '+z.pedidos+' pedidos</div>'+
-          '<div class="bar" style="margin-top:4px"><i style="width:'+Math.round(z.venta/mx*100)+'%"></i></div></div><b>'+money(z.venta)+'</b></div>'; }).join('')+'</div>' : '')+
-    '<div class="sec"><span>📣 Redes de hoy</span></div><div class="redes">'+red('dist')+red('cons')+'</div>';
+    (dos ? '<div class="split">'+columna('dist')+columna('cons')+'</div>' : columna(FILTRO));
   $('#main').onclick = function(e){
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.f){ FILTRO = b.dataset.f; return pintarMando(); }
@@ -427,13 +434,14 @@ function pintarMando(){
     if (b.dataset.ir==='revision') return revision();
     if (b.id==='briefBtn'){ b.disabled = true; $('#briefTx').textContent = 'Pensando…';
       return run('panelMandoIA').then(function(t){ $('#briefTx').innerHTML = esc(t).replace(/\n/g,'<br>'); b.remove(); }).catch(function(er){ $('#briefTx').textContent = er.message||er; b.disabled = false; }); }
-    if (b.dataset.est){ var t = tareas[+b.dataset.est]; b.disabled = true;
+    if (b.dataset.est){ var t = TAREAS[+b.dataset.est]; b.disabled = true;
       return run('panelMandoEstado', t.marca, t.num, b.dataset.v).then(function(){ toast('✓ '+t.num+' confirmado'); mando(); }).catch(function(er){ toast(er.message||er); b.disabled = false; }); }
   };
-  $('#main').onchange = function(e){ var k = e.target.dataset.ped; if (k==null) return; var p = curso[+k];
+  $('#main').onchange = function(e){ var k = e.target.dataset.ped; if (k==null) return; var p = CURSO[+k];
     run('panelMandoEstado', p.marca, p.num, e.target.value).then(function(){ toast('✓ '+p.num+' → '+e.target.value); }).catch(function(er){ toast(er.message||er); }); };
 }
 function irLlamadas(){
+  document.body.classList.remove('ancho');
   VISTA = 'llamadas'; $('#main').onclick = null; $('#main').onchange = null;
   if (!D) return cargar();
   $('#fecha').textContent = D.hoy + ' · llamadas'; pintar();
