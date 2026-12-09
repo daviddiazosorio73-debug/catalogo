@@ -418,7 +418,8 @@ function doGet(e) {
 /** Única puerta del Panel: valida la clave y llama a la función permitida. */
 function api(k, fn, args) {
   if (!clavePanel_() || k !== clavePanel_()) throw new Error('Acceso no autorizado');
-  const ok = { panelDatos, panelRegistrar, panelRevision, panelEstadoPedido, panelProductos, panelIA, panelNotasIA, panelZonas, panelNuevoCliente, panelGuardarCotizacion };
+  const ok = Object.assign({ panelDatos, panelRegistrar, panelRevision, panelEstadoPedido, panelProductos, panelIA, panelNotasIA, panelZonas, panelNuevoCliente, panelGuardarCotizacion },
+    typeof API_EXTRA !== 'undefined' ? API_EXTRA : {}); // Centro de mando (Mando.gs)
   if (!ok[fn]) throw new Error('Función no permitida');
   return ok[fn].apply(null, args || []);
 }
