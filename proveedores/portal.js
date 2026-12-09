@@ -1,4 +1,4 @@
-// Vendemos por ti · Portal de proveedores (navegador). Backend: backend/Portal_Proveedores.gs
+// Portal de proveedores (navegador). Backend: backend/Portal_Proveedores.gs
 (() => {
   const API = (window.CATALOGO_CONFIG || {}).api;
   const K = new URLSearchParams(location.search).get('k') || '';

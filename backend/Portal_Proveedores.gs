@@ -245,14 +245,14 @@ function procesarProveedores() {
     cambios.Carpeta = pvCarpeta_(p).getUrl();
     if (!p['Fecha alta']) cambios['Fecha alta'] = new Date();
     const link = PV_PORTAL + '?k=' + p.Clave;
-    MailApp.sendEmail({ to: correo, name: 'Vendemos por ti', replyTo: pvCorreoAdmin_(),
-      subject: 'Su acceso al portal de proveedores «Vendemos por ti»',
+    MailApp.sendEmail({ to: correo, name: 'Portal de proveedores', replyTo: pvCorreoAdmin_(),
+      subject: 'Obtenga mayor margen con nosotros: su acceso al portal de proveedores',
       htmlBody: '<p>Estimado(a) ' + (p.Contacto || 'equipo de ' + p.Proveedor) + ':</p>' +
-        '<p>Gracias por sumarse a <b>Vendemos por ti</b>: publicamos su catálogo en nuestros canales de venta digitales y le enviamos pedidos de todo el Perú.</p>' +
+        '<p>Gracias por sumarse. <b>Obtenga mayor margen con nosotros</b>: publicamos su catálogo en nuestros canales de venta digitales y le enviamos pedidos de todo el Perú.</p>' +
         '<p>Este es su enlace privado (no lo comparta):<br><a href="' + link + '" style="font-size:16px"><b>Entrar al portal de proveedores</b></a></p>' +
         '<p>Ahí puede subir, arrastrando y soltando: su catálogo con precios (hay una plantilla Excel), las imágenes de sus productos, ' +
         'su stock (archivo diario o una hoja de Google que leemos cada hora) y su correo de ventas. Luego acordamos con usted precios y condiciones antes de publicar.</p>' +
-        '<p>Atentamente,<br>Vendemos por ti</p>' });
+        '<p>Atentamente,<br>Portal de proveedores</p>' });
     cambios.Estado = 'Invitado'; cambios.Notas = 'Invitación enviada ' + pvAhora_();
     pvSet_(sh, t.h, p._fila, cambios);
   });
