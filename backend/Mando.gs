@@ -73,9 +73,32 @@ function mandoConsumidor_(cfg) {
     const num = String(g(or, x, 'N° orden') || ''), est = String(g(or, x, 'Estado') || 'Nuevo'), doc = String(g(or, x, 'RUC / DNI') || '');
     if (!num) return; conOrden[doc] = true;
     if (est === 'Nuevo' || est === '') out.tareas.push({ marca: 'cons', pri: 1, tipo: 'Orden por aprobar', icon: '🧾',
-      titulo: num + ' · ' + g(or, x, 'Cliente / razón social'), detalle: money_(g(or, x, 'Total (S/)')) + ' · ' + String(g(or, x, 'Productos (código × cant.)')).slice(0, 120),
+      titulo: num + ' · ' + g(or, x, 'Cliente / razón social'), detalle: money_(g(or, x, 'Total (S/)')) + (/^Pagado/i.test(String(g(or, x, 'Pago') || '')) ? ' · ✅ pagado' : '') + ' · ' + String(g(or, x, 'Productos (código × cant.)')).slice(0, 120),
       pdf: String(g(or, x, 'PDF de la orden') || ''), wa: tel_(g(or, x, 'Celular')), num, edad: dias_(aFecha_(g(or, x, 'Fecha y hora'))) });
   });
+  // Cobros (columna «Pago» de Órdenes + pestaña «Pagos»): pagadas hoy, por cobrar, por revisar
+  const hoyTx = Utilities.formatDate(new Date(), ZONA, 'dd/MM/yyyy');
+  const pg = out.pagos = { hoyN: 0, hoyMonto: 0, cobrarN: 0, cobrarMonto: 0, revisarN: 0, revisarMonto: 0, activo: or.h['Pago'] != null };
+  if (pg.activo) or.d.forEach(x => {
+    const num = String(g(or, x, 'N° orden') || ''), pago = String(g(or, x, 'Pago') || ''), est = String(g(or, x, 'Estado') || '');
+    const tot = Number(String(g(or, x, 'Total (S/)')).replace(',', '.')) || 0;
+    if (!num || /anulad/i.test(est)) return;
+    if (/^Pagado/i.test(pago)) { if (pago.indexOf(hoyTx) >= 0) { pg.hoyN++; pg.hoyMonto += tot; } return; }
+    pg.cobrarN++; pg.cobrarMonto += tot;
+    const d = dias_(aFecha_(g(or, x, 'Fecha y hora')));
+    if (d != null && d >= 1 && d <= 10) out.tareas.push({ marca: 'cons', pri: 2, tipo: 'Orden sin pago', icon: '💳',
+      titulo: num + ' · ' + g(or, x, 'Cliente / razón social'), detalle: money_(tot) + ' por cobrar · recuérdale el Yape', wa: tel_(g(or, x, 'Celular')), edad: d });
+  });
+  const pa = leer('Pagos', 1);
+  pa.d.forEach(x => {
+    const est = String(g(pa, x, 'Estado') || ''), d = dias_(aFecha_(g(pa, x, 'Fecha y hora')));
+    if (!/^(Revisar|Sin orden)/i.test(est) || d == null || d > 7) return;
+    const monto = Number(String(g(pa, x, 'Monto (S/)')).replace(',', '.')) || 0;
+    pg.revisarN++; pg.revisarMonto += monto;
+    out.tareas.push({ marca: 'cons', pri: 1, tipo: 'Yape por revisar', icon: '🟣', titulo: money_(monto) + ' · ' + (g(pa, x, 'Pagador') || 'pagador sin nombre'),
+      detalle: est + ' · asígnalo a mano en la columna «Pago» de Órdenes', edad: d });
+  });
+  ['hoyMonto', 'cobrarMonto', 'revisarMonto'].forEach(k => { pg[k] = Math.round(pg[k] * 100) / 100; });
   // Cotizaciones abiertas sin orden (seguimiento en 24-72 h)
   const co = leer('Cotizaciones', 1);
   co.d.forEach(x => {
@@ -166,7 +189,7 @@ function panelMando() {
   return {
     hoy: DIAS_ES[dia] + ' ' + fmt_(new Date(), 'dd/MM/yyyy'), ia: !!clave_(),
     marcas: { dist: { nombre: 'Tecno Log IA', kpi: kd, shorts: mandoShorts_(cfg.colaDist) },
-              cons: { nombre: cfg.nomCons, kpi: kc, shorts: mandoShorts_(cfg.colaCons), ok: cons.ok, error: cons.error } },
+              cons: { nombre: cfg.nomCons, kpi: kc, shorts: mandoShorts_(cfg.colaCons), ok: cons.ok, error: cons.error, pagos: cons.pagos || null } },
     total: { mes: r2_(kd.mes + kc.mes), ant: r2_(kd.ant + kc.ant), pedidos: kd.pedidos + kc.pedidos, proyeccion: r2_(kd.proyeccion + kc.proyeccion) },
     tareas: tareas.slice(0, 60), curso, top: topL, estados: MANDO_ESTADOS, zonas,
   };

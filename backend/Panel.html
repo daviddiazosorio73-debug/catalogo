@@ -418,9 +418,14 @@ function pintarMando(){
     return '<div class="sec"><span>📣 Shorts de hoy</span></div><div class="mc '+k+'">'+(s ? '<div class="l"><span>Publicados hoy</span><b>'+s.publicados+' de '+s.hoy+'</b></div>'+
       '<div class="l"><span>Subidos y programados</span><b>'+s.subidos+'</b></div>'+(s.proximo?'<div class="mini">Próximo '+esc(s.proximo.hora)+': '+esc(s.proximo.titulo)+'</div>':'')+
       (s.ultimo?'<a class="btn ghost" style="margin-top:8px" target="_blank" rel="noopener" href="'+esc(s.ultimo)+'">Ver el último</a>':'') : '<div class="mini">Sin datos de Shorts.</div>')+'</div>'; };
+  var cobros = function(k){ var p = m.marcas[k].pagos; if (!p || !p.activo) return '';
+    return '<div class="sec"><span>💳 Cobros con Yape</span></div><div class="mc '+k+'">'+
+      '<div class="l"><span>✅ Pagadas hoy ('+p.hoyN+')</span><b>'+money(p.hoyMonto)+'</b></div>'+
+      '<div class="l"><span>⏳ Por cobrar ('+p.cobrarN+')</span><b>'+money(p.cobrarMonto)+'</b></div>'+
+      '<div class="l"><span>🟣 Por revisar ('+p.revisarN+')</span><b'+(p.revisarN?' style="color:#ff8aa5"':'')+'>'+money(p.revisarMonto)+'</b></div></div>'; };
   var columna = function(k){ var b = m.marcas[k];
     return '<section class="col '+k+'"><div class="colh '+k+'">'+(k==='dist'?'🏭 ':'🛍️ ')+esc(b.nombre)+'</div>'+
-      (k==='dist' ? '<button class="btn gold" data-ir="gestion" style="width:100%;margin-bottom:10px">📞 Abrir mi panel de ventas (llamadas · cotizar · revisión)</button>' : '')+card(k, b)+bandeja(k)+pedidos(k)+top(k)+(k==='dist'?zonas():'')+redes(k)+'</section>'; };
+      (k==='dist' ? '<button class="btn gold" data-ir="gestion" style="width:100%;margin-bottom:10px">📞 Abrir mi panel de ventas (llamadas · cotizar · revisión)</button>' : '')+card(k, b)+cobros(k)+bandeja(k)+pedidos(k)+top(k)+(k==='dist'?zonas():'')+redes(k)+'</section>'; };
   $('#fecha').textContent = m.hoy + ' · centro de mando';
   document.body.classList.toggle('ancho', dos);
   $('#main').innerHTML =
