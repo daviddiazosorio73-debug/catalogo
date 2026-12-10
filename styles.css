@@ -261,3 +261,11 @@ body{background:linear-gradient(180deg,#f3f1ea 0,#eef0f5 420px)}
 @keyframes sk{to{background-position:-200% 0}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 .nota .btn{display:inline-block;margin:8px 0 0;line-height:1.2}
+
+/* Colecciones de la semana */
+.hero.col{margin-top:18px;background:radial-gradient(ellipse at 50% 30%,#E8C46A 0%,#B8892B 40%,#7A5512 75%,#3E2A06 100%)}
+.hero.col h2 small{color:#FFF3D1;font-weight:400}
+.coltxt{margin:0 0 12px;font-size:15px;line-height:1.4;color:#FFF7E3}
+.coltxt .pill{background:#fff;color:#7A5512;margin-left:6px}
+.coltxt2{margin:-4px 0 14px;color:var(--mute)}
+.hero.col .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.hero.col .tabs .pill{white-space:nowrap;flex:none}

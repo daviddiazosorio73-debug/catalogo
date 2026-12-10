@@ -25,6 +25,7 @@
     acceso: false,                     // true = enlace privado válido (precio distribuidor)
     vis: [],                           // productos visibles (solo con precio distribuidor)
     oferta: '',
+    col: null, colSel: '',            // colecciones de la semana (feeds/colecciones.json)
   };
   const params = new URLSearchParams(location.search);
   // Enlace privado de distribuidor: ?k=CLAVE → se guarda en el equipo y se quita de la barra de direcciones
@@ -237,6 +238,40 @@
     return r;
   }
 
+  // ---------- Colecciones de la semana (las arma scripts/colecciones.py cada lunes) ----------
+  function cargarColecciones() {
+    fetch('feeds/colecciones.json', { cache: 'no-cache' }).then(r => r.json()).then(d => {
+      S.col = (d.colecciones || []);
+      const h = new URLSearchParams(location.hash.slice(1));
+      if (S.productos.length && (h.get('col') || !location.hash.slice(1))) router();
+    }).catch(() => { S.col = []; });
+  }
+  const colProductos = c => { const vis = new Set(S.vis.map(p => p.id)); return (c.ids || []).map(id => S.porId[id]).filter(p => p && vis.has(p.id) && p.estado !== 'Agotado'); };
+  function colHTML() {
+    const cs = (S.col || []).map(c => [c, colProductos(c)]).filter(x => x[1].length >= 4);
+    if (!cs.length) return '';
+    if (!cs.some(x => x[0].slug === S.colSel)) S.colSel = cs[0][0].slug;
+    const [c, l] = cs.find(x => x[0].slug === S.colSel);
+    return `<section class="hero col">
+      <h2>✨ Colecciones de la semana <small>para tu tienda</small></h2>
+      <div class="tabs">${cs.map(([x]) => `<button class="pill ${x.slug === S.colSel ? 'on' : ''}" data-col="${esc(x.slug)}">${esc(x.emoji || '')} ${esc(x.titulo)}</button>`).join('')}</div>
+      <p class="coltxt">${esc(c.texto)} <button class="pill" data-colver="${esc(c.slug)}">Ver las ${l.length} →</button></p>
+      <div class="carrusel">${l.map(tarjeta).join('')}</div></section>`;
+  }
+  function vistaColeccion(slug) {
+    const c = (S.col || []).find(x => x.slug === slug);
+    if (!c) { if (S.col) vistaInicio(); else $('#main').innerHTML = '<div class="loading">Cargando colección…</div>'; return; }
+    S.lista = colProductos(c);
+    paginaActual = 1;
+    track('coleccion', slug, S.lista.length);
+    $('#main').innerHTML = `
+      <div class="row"><button class="pill" data-inicio>← Inicio</button>${S.lista.length ? '<button class="pill" data-play="lista">▶ Presentación</button>' : ''}</div>
+      <h2>${esc(c.emoji || '')} ${esc(c.titulo)} <small>${S.lista.length} productos</small></h2>
+      <p class="coltxt2">${esc(c.texto)}${S.acceso ? '' : ' Pide tu enlace privado para ver tu precio distribuidor.'}</p>
+      <div class="grid" id="grid"></div><div style="text-align:center;padding:20px"><button class="btn ghost" id="mas" hidden>Ver más</button></div>`;
+    pintarPagina();
+  }
+
   // ---------- Vistas ----------
   function router() {
     const id = new URLSearchParams(location.search).get('p');
@@ -244,7 +279,8 @@
     const hp = new URLSearchParams(h);
     S.filtro = { q: hp.get('q') || '', marca: hp.get('m') || '', cat: hp.get('c') || '', sec: hp.get('s') || '' };
     $('#q').value = S.filtro.q;
-    if (S.filtro.q || S.filtro.marca || S.filtro.cat || S.filtro.sec) vistaResultados(); else vistaInicio();
+    if (hp.get('col')) vistaColeccion(hp.get('col'));
+    else if (S.filtro.q || S.filtro.marca || S.filtro.cat || S.filtro.sec) vistaResultados(); else vistaInicio();
     if (id && S.porId[id]) abrirProducto(id);
   }
 
@@ -261,6 +297,11 @@
     if (!S.acceso) slides.push(`<div class="slide acceso" data-href="${esc(WA_ENLACE())}"><div class="stx"><span class="sk">SOLO DISTRIBUIDORES Y MAYORISTAS</span>
         <b>💼 Activa tu precio distribuidor</b><p>Pide tu enlace privado por WhatsApp con tu RUC y compra con tu precio, IGV incluido.</p><span class="scta">Pedir mi enlace →</span></div>
         <div class="sfot"><img src="assets/icon-512.png" alt="Tecno Log IA"></div></div>`);
+    (S.col || []).map(c => [c, colProductos(c)]).filter(x => x[1].length >= 3).slice(0, 2).forEach(([c, l]) => {
+      slides.push(`<div class="slide" data-colver="${esc(c.slug)}"><div class="stx"><span class="sk">COLECCIÓN DE LA SEMANA</span><b>${esc(c.emoji || '')} ${esc(c.titulo)}</b>
+        <p>${esc(c.texto)}</p><span class="scta">Ver ${l.length} productos →</span></div>
+        <div class="sfot">${l.filter(p => fotosDe(p)[0]).slice(0, 3).map(p => imgHTML(p)).join('')}</div></div>`);
+    });
     (S.marcas || []).slice(0, 3).forEach(([m, n]) => {
       const l = S.vis.filter(p => p.marca === m && p.estado === 'Activo' && fotosDe(p)[0]).slice(0, 3);
       if (l.length < 2) return;
@@ -305,6 +346,7 @@
     $('#main').innerHTML = `
       ${heroHTML()}
       <div class="confianza"><span>🏷️ Solo para distribuidores y mayoristas</span><span>💼 ${S.acceso ? 'Tu precio distribuidor con IGV' : 'Precio distribuidor con enlace privado'}</span><span>🚚 Despacho a todo el Perú</span><span>🧾 Orden de compra en línea</span></div>
+      ${colHTML()}
       
       <h2>Explora por sección</h2>
       <div class="secciones">${SECCIONES.map(x => `<button class="sec" data-s="${esc(x.id)}" ${nSec[x.id] ? '' : 'disabled'}>
@@ -787,7 +829,7 @@
   window.addEventListener('hashchange', router);
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('button,a') || e.target.closest('article,[data-zoom],[data-ver],[data-m],[data-app],[data-href]');
+    const t = e.target.closest('button,a') || e.target.closest('article,[data-zoom],[data-ver],[data-m],[data-app],[data-href],[data-colver]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.add) { e.stopPropagation(); agregar(ds.add, 1); return; }
@@ -796,6 +838,8 @@
     if (ds.asesor !== undefined || ds.as) { asesorClick(t, ds); return; }
     if (t.matches('article.card')) { abrirProducto(t.dataset.id); return; }
     if (ds.of) { S.oferta = ds.of; vistaInicio(); return; }
+    if (ds.col) { S.colSel = ds.col; vistaInicio(); return; }
+    if (ds.colver) { location.hash = 'col=' + encodeURIComponent(ds.colver); return; }
     if (ds.app) { instalarApp(); return; }
     if (ds.href) { if (/^https?:/.test(ds.href)) open(ds.href, '_blank', 'noopener'); else location.href = ds.href; return; }
     if (ds.bn) { navInferior(ds.bn); return; }
@@ -921,4 +965,5 @@
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   cargar();
+  cargarColecciones();
 })();
