@@ -144,8 +144,10 @@ function mandoShorts_(url) {
   } catch (e) { return null; }
 }
 
-/** Todo el Centro de mando en una llamada. */
-function panelMando() {
+/** Todo el Centro de mando en una llamada. Se envía como JSON limpio: si algún dato trae una fecha (Date),
+ *  google.script.run devuelve null y el Panel falla («reading 'marcas'»); así nunca pasa. */
+function panelMando() { return JSON.parse(JSON.stringify(panelMandoDatos_())); }
+function panelMandoDatos_() {
   const ss = hoja_(), cfg = mandoCfg_();
   const metaDist = Number(ss.getSheetByName('Hoy').getRange('D2').getValue()) || 0; // valor numérico, no el texto con formato
   const pedDist = mandoPedidos_(ss, 'dist');
