@@ -1,6 +1,6 @@
 # Tecno Log IA
 
-> Catálogo peruano SOLO para distribuidores y mayoristas. 117 productos. Los precios se ven con un enlace privado que se pide por WhatsApp +51928146619. Actualizado 2026-12-08.
+> Catálogo peruano SOLO para distribuidores y mayoristas. 117 productos. Los precios se ven con un enlace privado que se pide por WhatsApp +51928146619. Actualizado 2026-12-10.
 
 ## Secciones
 - [Hogar](https://daviddiazosorio73-debug.github.io/catalogo/s/hogar/): Cocina, menaje y electrodomésticos para casa. 117 productos.
