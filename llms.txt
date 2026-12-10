@@ -5,6 +5,10 @@
 ## Secciones
 - [Hogar](https://daviddiazosorio73-debug.github.io/catalogo/s/hogar/): Cocina, menaje y electrodomésticos para casa. 117 productos.
 
+## Colecciones de la semana
+- [Navidad en casa](https://daviddiazosorio73-debug.github.io/catalogo/c/navidad/): Lo que más se regala y se usa en la cena navideña: menaje, cuchillos, ollas y electrodomésticos.
+- [Para tu vitrina de hogar](https://daviddiazosorio73-debug.github.io/catalogo/c/vitrina-hogar/): Menaje y pequeños electrodomésticos que rotan rápido en tiendas: surte tu vitrina.
+
 ## Datos
 - [Feed de productos (JSON)](https://daviddiazosorio73-debug.github.io/catalogo/feeds/productos.json): disponibilidad y URL de cada producto (sin precios).
 - [Sitemap](https://daviddiazosorio73-debug.github.io/catalogo/sitemap.xml)
